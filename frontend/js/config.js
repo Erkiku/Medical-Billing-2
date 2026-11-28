@@ -376,6 +376,7 @@ MedHub.state = {
     store_id: localStorage.getItem("medhub_store_id") ? (Number(localStorage.getItem("medhub_store_id")) || localStorage.getItem("medhub_store_id")) : null
   },
   store: storedStore || MedHub.defaultStore,
+  editingBill: null,
   cart: [],
   customer: { name: "", mobile: "", address: "" },
   doctor: { name: "", hospital: "" },

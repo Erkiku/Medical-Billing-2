@@ -250,7 +250,11 @@ MedHub.invoices = {
         const bill = self.billsList.find(b => String(b.id) === String(id) || String(b.bill_no) === String(id));
         if (bill) {
           if (!(await MedHub.api.requireEditSecurityAuth(`Edit Invoice #${bill.bill_no}`))) return;
-          self.openEditInvoiceModal(bill);
+          if (MedHub.billing && typeof MedHub.billing.loadBillForEdit === "function") {
+            MedHub.billing.loadBillForEdit(bill);
+          } else {
+            self.openEditInvoiceModal(bill);
+          }
         } else {
           MedHub.toast("Invoice edit karne ke liye data nahi mila", "warning");
         }

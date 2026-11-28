@@ -18,6 +18,7 @@ MedHub.billing = {
       MedHub.api.getMedicines().catch(() => {});
     }
     const store = { ...MedHub.defaultStore, ...MedHub.state.store };
+    const editingBill = MedHub.state.editingBill || null;
     const todayStr = new Date().toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "2-digit",
@@ -32,8 +33,13 @@ MedHub.billing = {
         <div class="marg-erp-shell">
           <div class="marg-blue-header marg-erp-topbar">
             <div class="marg-header-left">
-              <span class="marg-logo-text">⚡ MARG ERP 9+ • SALE / BILLING ENTRY</span>
-              <span class="marg-mode-badge">TYPE: LOCAL / RETAIL</span>
+              <span class="marg-logo-text">${editingBill ? `✏️ MARG ERP 9+ • EDIT INVOICE #${editingBill.bill_no}` : "⚡ MARG ERP 9+ • SALE / BILLING ENTRY"}</span>
+              <span class="marg-mode-badge" style="${editingBill ? "background:#fef3c7;color:#92400e;border-color:#fcd34d;" : ""}">${editingBill ? `EDIT MODE • BILL #${editingBill.bill_no}` : "TYPE: LOCAL / RETAIL"}</span>
+              ${editingBill ? `
+                <button type="button" id="btn-cancel-bill-edit" style="margin-left:8px;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,0.18);color:#ffffff;border:1px solid rgba(255,255,255,0.4);font-size:11px;font-weight:700;cursor:pointer;">
+                  ✕ Cancel Edit
+                </button>
+              ` : ""}
             </div>
             <div class="marg-header-right">
               <span class="marg-shortcut-hint"><strong>${store.store_name || "SAGAR MEDICAL STORE"}</strong> • Date: <strong>${todayStr}</strong> • Enter ↵ shifts box</span>
@@ -226,7 +232,7 @@ MedHub.billing = {
                 </div>
               </div>
               <button type="button" id="btn-save-print" class="btn-primary-large" style="margin-top: 10px;" ${MedHub.state.cart.length === 0 ? 'disabled' : ''}>
-                ${MedHub.icons.print} Complete & Print Bill (F9)
+                ${MedHub.icons.print} ${editingBill ? `Update & Print Bill #${editingBill.bill_no} (F9)` : "Complete & Print Bill (F9)"}
               </button>
             </div>
           </div>
@@ -1009,6 +1015,11 @@ MedHub.billing = {
       }
     });
 
+    // Cancel Invoice Edit Mode and return to Invoices & Bills
+    container.querySelector("#btn-cancel-bill-edit")?.addEventListener("click", () => {
+      self.cancelEditMode();
+    });
+
     // Complete & Print Bill
     container.querySelector("#btn-save-print")?.addEventListener("click", () => self.submitBill());
 
@@ -1137,6 +1148,96 @@ MedHub.billing = {
     }
   },
 
+  loadBillForEdit(bill) {
+    if (!bill) return;
+    const rawItems = (bill.items && bill.items.length) ? bill.items : (bill.bill_items || []);
+    const normMode = String(bill.payment_mode || "CASH").toUpperCase();
+    const mappedMode = normMode.includes("UDHAAR") || normMode === "CREDIT"
+      ? "CREDIT"
+      : (["CASH", "UPI", "CARD"].includes(normMode) ? normMode : "CASH");
+
+    MedHub.state.editingBill = {
+      id: bill.id || bill.bill_no,
+      bill_no: bill.bill_no,
+      original: bill
+    };
+    MedHub.state.customer = {
+      name: bill.customer_name && bill.customer_name !== "Walk-in Customer" ? bill.customer_name : "",
+      mobile: bill.customer_mobile || "",
+      address: bill.patient_address || ""
+    };
+    MedHub.state.doctor = {
+      name: bill.doctor_name || "",
+      hospital: bill.doctor_hospital || ""
+    };
+    MedHub.state.paymentMode = mappedMode;
+    MedHub.state.discountType = "AMOUNT";
+    MedHub.state.discount = Number(bill.discount) || 0;
+    MedHub.state.amountReceived = (bill.paid_amount !== undefined && bill.paid_amount !== null)
+      ? String(Number(bill.paid_amount))
+      : "";
+    MedHub.state.notes = bill.notes || "";
+    MedHub.state.cart = rawItems.map(it => {
+      const q = Math.max(1, Number(it.quantity) || 1);
+      const r = Number(it.rate ?? it.mrp ?? 0);
+      const disPct = Number(it.discount_percent ?? it.discount ?? 0);
+      const packStr = it.pack_size || "1x10";
+      const packInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+      const net = Number(it.line_total !== undefined && it.line_total !== null
+        ? Number(it.line_total)
+        : Math.max(0, (q * r) * (1 - disPct / 100))).toFixed(2);
+      return {
+        medicine_id: it.medicine_id || null,
+        batch_id: it.batch_id || null,
+        name: it.medicine_name || it.name || "Medicine",
+        medicine_name: it.medicine_name || it.name || "Medicine",
+        pack_size: packStr,
+        units_per_pack: it.units_per_pack || packInfo.unitsPerPack || 10,
+        batch_no: it.batch_no || "BT-01",
+        expiry_date: it.expiry_date || "",
+        drug_schedule: it.drug_schedule || "General (OTC / Non-Rx)",
+        salt_composition: it.salt_composition || "",
+        gst_percent: Number(it.gst_percent || 0),
+        mrp: Number(it.mrp ?? r),
+        rate: r,
+        quantity: q,
+        free_qty: Number(it.free_qty || 0),
+        discount_percent: disPct,
+        line_total: Number(net),
+        max_stock: it.max_stock || 999
+      };
+    });
+    this.inspectedItem = MedHub.state.cart[MedHub.state.cart.length - 1] || null;
+    MedHub.toast(`Loaded Invoice #${bill.bill_no} into POS Billing for editing`, "info");
+
+    if (MedHub.router && typeof MedHub.router.navigate === "function") {
+      MedHub.router.navigate("billing");
+    } else {
+      const target = document.getElementById("page-content");
+      if (target) this.render(target);
+    }
+  },
+
+  cancelEditMode() {
+    MedHub.state.editingBill = null;
+    MedHub.state.cart = [];
+    MedHub.state.customer = { name: "", mobile: "", address: "" };
+    MedHub.state.doctor = { name: "", hospital: "" };
+    MedHub.state.discount = 0;
+    MedHub.state.discountType = "AMOUNT";
+    MedHub.state.amountReceived = "";
+    MedHub.state.paymentMode = "CASH";
+    MedHub.state.notes = "";
+    this.inspectedItem = null;
+    MedHub.toast("Invoice editing cancelled", "info");
+    if (MedHub.router && typeof MedHub.router.navigate === "function") {
+      MedHub.router.navigate("invoices");
+    } else {
+      const target = document.getElementById("page-content");
+      if (target) this.render(target);
+    }
+  },
+
   async submitBill() {
     if (this._isSubmittingBill) return;
     if (!MedHub.state.cart.length) {
@@ -1144,6 +1245,7 @@ MedHub.billing = {
       return;
     }
 
+    const editingBill = MedHub.state.editingBill || null;
     const subtotal = this.calculateSubtotal();
     const discountAmt = this.calculateDiscountAmount();
     const discountPctApplied = MedHub.state.discountType === "PERCENT"
@@ -1158,7 +1260,8 @@ MedHub.billing = {
       customer_mobile: MedHub.state.customer.mobile || "",
       patient_address: MedHub.state.customer.address || "",
       doctor_name: MedHub.state.doctor.name || "",
-      doctor_hospital: "",
+      doctor_hospital: MedHub.state.doctor.hospital || "",
+      notes: MedHub.state.notes || "",
       subtotal: subtotal,
       discount: discountAmt,
       grand_total: grandTotal,
@@ -1168,6 +1271,7 @@ MedHub.billing = {
     };
 
     const billSig = JSON.stringify({
+      e: editingBill ? (editingBill.id || editingBill.bill_no) : "",
       c: billPayload.customer_name,
       m: billPayload.customer_mobile,
       d: billPayload.doctor_name,
@@ -1185,28 +1289,39 @@ MedHub.billing = {
     if (saveBtn) saveBtn.disabled = true;
 
     try {
-      const savedBill = await MedHub.api.createBill(billPayload);
+      const savedBill = editingBill
+        ? await MedHub.api.updateBill(editingBill.id || editingBill.bill_no, billPayload)
+        : await MedHub.api.createBill(billPayload);
       if (savedBill) {
         this._lastBillSig = billSig;
         this._lastBillAt = Date.now();
         if (discountPctApplied > 0) {
           savedBill.discount_percent_applied = discountPctApplied;
         }
-        MedHub.toast(`Bill #${savedBill.bill_no} successfully generated!`, "success");
+        MedHub.toast(
+          editingBill
+            ? `Invoice #${editingBill.bill_no || savedBill.bill_no} successfully updated!`
+            : `Bill #${savedBill.bill_no} successfully generated!`,
+          "success"
+        );
 
         // Show Invoice Preview / Print Modal
         this.showInvoiceModal(savedBill);
 
-        // Reset cart and fields
+        // Reset cart, edit mode & fields
+        MedHub.state.editingBill = null;
         MedHub.state.cart = [];
         MedHub.state.customer = { name: "", mobile: "", address: "" };
         MedHub.state.doctor = { name: "", hospital: "" };
         MedHub.state.discount = 0;
         MedHub.state.discountType = "AMOUNT";
         MedHub.state.amountReceived = "";
+        MedHub.state.paymentMode = "CASH";
+        MedHub.state.notes = "";
+        this.inspectedItem = null;
         this.render(document.getElementById("page-content"));
       } else {
-        MedHub.toast("Bill save karne me samasya aayi", "error");
+        MedHub.toast(editingBill ? "Invoice update karne me samasya aayi" : "Bill save karne me samasya aayi", "error");
       }
     } finally {
       this._isSubmittingBill = false;
