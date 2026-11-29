@@ -126,7 +126,7 @@ MedHub.settings = {
 
               <div style="display: flex; gap: 24px; align-items: center; margin-top: 14px; flex-wrap: wrap;">
                 <div style="background: #ffffff; padding: 10px; border-radius: 8px; border: 1px solid var(--cream-border); width: 130px; height: 130px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                  <img id="qr-preview-img" src="${s.custom_qr_image || (s.upi_id ? `https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${encodeURIComponent(`upi://pay?pa=${s.upi_id}&pn=${encodeURIComponent(s.payee_name || s.store_name || "Pharmacy")}&cu=INR`)}` : 'https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=upi://pay?pa=sagarstore@upi')}" alt="Store QR" style="max-width: 100%; max-height: 100%; object-fit: contain;" />
+                  <img id="qr-preview-img" src="${MedHub.getUpiQrSrc ? MedHub.getUpiQrSrc(s, null, null, 130) : (s.custom_qr_image || "")}" alt="Store QR" style="max-width: 100%; max-height: 100%; object-fit: contain;" />
                 </div>
 
                 <div style="flex: 1; min-width: 250px;">
@@ -289,8 +289,8 @@ MedHub.settings = {
     btnResetQr?.addEventListener("click", () => {
       if (qrHiddenInput) qrHiddenInput.value = "";
       const upiVal = stUpiInput?.value.trim() || "sagarstore@upi";
-      if (qrPreviewImg) {
-        qrPreviewImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${encodeURIComponent(`upi://pay?pa=${upiVal}&pn=Store&cu=INR`)}`;
+      if (qrPreviewImg && MedHub.getUpiQrSrc) {
+        qrPreviewImg.src = MedHub.getUpiQrSrc({ ...s, upi_id: upiVal, custom_qr_image: "" }, null, null, 130);
       }
       if (qrBadge) {
         qrBadge.className = "badge-status status-low";
@@ -303,8 +303,8 @@ MedHub.settings = {
     stUpiInput?.addEventListener("input", (e) => {
       if (!qrHiddenInput || !qrHiddenInput.value) {
         const upiVal = e.target.value.trim() || "sagarstore@upi";
-        if (qrPreviewImg) {
-          qrPreviewImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${encodeURIComponent(`upi://pay?pa=${upiVal}&pn=Store&cu=INR`)}`;
+        if (qrPreviewImg && MedHub.getUpiQrSrc) {
+          qrPreviewImg.src = MedHub.getUpiQrSrc({ ...s, upi_id: upiVal, custom_qr_image: "" }, null, null, 130);
         }
       }
     });

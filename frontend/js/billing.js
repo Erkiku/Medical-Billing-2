@@ -195,7 +195,7 @@ MedHub.billing = {
                 <strong id="pos-due-amount" style="color: ${this.calculatePaymentBreakdown().dueAmount > 0 ? '#dc2626' : '#16a34a'};">${MedHub.rupee(this.calculatePaymentBreakdown().dueAmount)}</strong>
               </div>
               <div id="pos-counter-qr" style="margin-top: 8px; padding: 8px 10px; background: var(--cream-hover); border-radius: 6px; border: 1px dashed var(--cream-border-dark); display: ${MedHub.state.paymentMode === 'UPI' ? 'flex' : 'none'}; align-items: center; gap: 10px;">
-                <img src="${(store.custom_qr_image && store.custom_qr_image.trim()) ? store.custom_qr_image : `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`upi://pay?pa=${encodeURIComponent(store.upi_id || "sagarstore@upi")}&pn=${encodeURIComponent(store.payee_name || store.store_name || "Pharmacy")}&am=${this.calculateGrandTotal()}&cu=INR`)}`}" alt="Shop QR" style="width: 48px; height: 48px; object-fit: contain; background: #ffffff; padding: 2px; border-radius: 4px; border: 1px solid var(--cream-border); flex-shrink: 0;" />
+                <img id="pos-counter-qr-img" src="${MedHub.getUpiQrSrc ? MedHub.getUpiQrSrc(store, this.calculateGrandTotal(), null, 120) : ""}" alt="Shop QR" style="width: 48px; height: 48px; object-fit: contain; background: #ffffff; padding: 2px; border-radius: 4px; border: 1px solid var(--cream-border); flex-shrink: 0;" />
                 <div style="font-size: 11px;">
                   <div style="font-weight: 800; color: var(--black-deep);">STORE COUNTER QR</div>
                   <div style="color: var(--black-soft);">${store.upi_id || "sagarstore@upi"}</div>
@@ -1180,6 +1180,11 @@ MedHub.billing = {
       dueAmountEl.innerText = MedHub.rupee(payBreak.dueAmount);
       dueAmountEl.style.color = payBreak.dueAmount > 0 ? "#dc2626" : "#16a34a";
     }
+    const counterQrImg = document.getElementById("pos-counter-qr-img");
+    if (counterQrImg && MedHub.getUpiQrSrc) {
+      const activeStore = { ...MedHub.defaultStore, ...MedHub.state.store };
+      counterQrImg.src = MedHub.getUpiQrSrc(activeStore, grand, null, 120);
+    }
   },
 
   loadBillForEdit(bill) {
@@ -1426,13 +1431,13 @@ MedHub.billing = {
       .replace(/>/g, "&gt;")
       .replace(/\r?\n/g, "<br/>");
 
-    // Store Payment QR Resolution: Use store's custom uploaded QR or dynamic UPI QR
+    // Store Payment QR Resolution: Use store's custom uploaded QR or local offline UPI QR (zero external request)
     const upiId = store.upi_id || "sagarstore@upi";
     const payeeName = store.payee_name || store.store_name || "Pharmacy";
     const upiLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${Number(bill.grand_total).toFixed(2)}&cu=INR&tn=Bill-${bill.bill_no}`;
-    const qrImgUrl = (store.custom_qr_image && store.custom_qr_image.trim())
-      ? store.custom_qr_image
-      : `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(upiLink)}`;
+    const qrImgUrl = MedHub.getUpiQrSrc
+      ? MedHub.getUpiQrSrc(store, bill.grand_total, bill.bill_no, 140)
+      : "";
 
     // WhatsApp Message Text
     const waText = encodeURIComponent(

@@ -680,7 +680,7 @@ MedHub.api = {
           if (data && data.length) cloudStore = data[0];
         }
       } catch (e) {
-        console.warn("Store settings fetch error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Store settings fetch error:");
       }
     }
 
@@ -816,7 +816,7 @@ MedHub.api = {
             cloudSynced = true;
           } else if (updErr) {
             cloudError = updErr.message;
-            console.warn("Supabase store_settings update error:", updErr);
+            MedHub.safeWarn && MedHub.safeWarn("Supabase store_settings update error:");
           }
         }
 
@@ -852,13 +852,13 @@ MedHub.api = {
             }
             if (!cloudSynced) {
               cloudError = insErr.message;
-              console.warn("Supabase store_settings insert error:", insErr);
+              MedHub.safeWarn && MedHub.safeWarn("Supabase store_settings insert error:");
             }
           }
         }
       } catch (e) {
         cloudError = e?.message || "Sync error";
-        console.warn("Store settings save error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Store settings save error:");
       }
     }
 
@@ -1186,7 +1186,7 @@ MedHub.api = {
         if (!storesRes.error && storesRes.data) cloudStores = storesRes.data;
         if (!usersRes.error && usersRes.data) cloudUsers = usersRes.data;
       } catch (e) {
-        console.warn("getAllStores Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("getAllStores Supabase error:");
       }
     }
 
@@ -1691,7 +1691,7 @@ MedHub.api = {
           }
         }
       } catch (e) {
-        console.warn("Supabase auth check error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Supabase auth check error:");
         supabaseAuthError = e;
       }
     }
@@ -1827,7 +1827,7 @@ MedHub.api = {
           newUser.id = dbUser.id;
         }
       } catch (e) {
-        console.warn("Could not insert new user to Supabase:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Could not insert new user to Supabase:");
       }
     }
 
@@ -1847,7 +1847,7 @@ MedHub.api = {
           .order("id", { ascending: true });
         if (!error && data && data.length > 0) return data;
       } catch (e) {
-        console.warn("Get authorized users error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Get authorized users error:");
       }
     }
     return this._getLocalUsers().map(u => ({
@@ -1907,7 +1907,7 @@ MedHub.api = {
           .limit(1);
         if (updData && updData.length) return updData[0];
       } catch (e) {
-        console.warn("Create authorized user error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Create authorized user error:");
       }
     }
     return cleanUser;
@@ -1922,7 +1922,7 @@ MedHub.api = {
           .eq("id", id);
         return true;
       } catch (e) {
-        console.warn("Delete authorized user error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("Delete authorized user error:");
       }
     }
     return false;
@@ -2251,7 +2251,7 @@ MedHub.api = {
             }
           }
         } catch (e) {
-          console.warn("Medicines fetch fallback:", e);
+          MedHub.safeWarn && MedHub.safeWarn("Medicines fetch fallback:");
         }
       }
 
@@ -2349,7 +2349,7 @@ MedHub.api = {
             .order("expiry_date", { ascending: true });
           if (!error && data && data.length) return data;
         } catch (e) {
-          console.warn("Batches query err:", e);
+          MedHub.safeWarn && MedHub.safeWarn("Batches query err:");
         }
       }
       const localBatches = this._getLocalBatches();
@@ -2423,7 +2423,7 @@ MedHub.api = {
           }
         }
       } catch (e) {
-        console.warn("createMedicine Supabase error, saving locally:", e);
+        MedHub.safeWarn && MedHub.safeWarn("createMedicine Supabase error");
       }
     }
 
@@ -2501,7 +2501,7 @@ MedHub.api = {
           updatedMed = data;
         }
       } catch (e) {
-        console.warn("updateMedicine Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("updateMedicine Supabase error:");
       }
     }
 
@@ -2527,11 +2527,11 @@ MedHub.api = {
         await MedHub.supabaseClient.from("medicine_batches").delete().eq("medicine_id", id);
         const { error } = await MedHub.supabaseClient.from("medicines").delete().eq("id", id);
         if (error) {
-          console.warn("Hard delete failed, executing soft delete:", error.message);
+          MedHub.safeWarn && MedHub.safeWarn("Hard delete failed");
           await MedHub.supabaseClient.from("medicines").update({ is_active: false }).eq("id", id);
         }
       } catch (e) {
-        console.warn("deleteMedicine Supabase error, falling back to soft delete:", e);
+        MedHub.safeWarn && MedHub.safeWarn("deleteMedicine Supabase error");
         try {
           await MedHub.supabaseClient.from("medicines").update({ is_active: false }).eq("id", id);
         } catch (e2) {}
@@ -2603,7 +2603,7 @@ MedHub.api = {
           }
         }
       } catch (e) {
-        console.warn("addStockBatch Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("addStockBatch Supabase error:");
       }
     }
 
@@ -2658,7 +2658,7 @@ MedHub.api = {
           .update({ quantity: qty })
           .eq("id", batchId);
       } catch (e) {
-        console.warn("updateStockBatch Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("updateStockBatch Supabase error:");
       }
     }
 
@@ -2691,7 +2691,7 @@ MedHub.api = {
           }
         }
       } catch (e) {
-        console.warn("updateMedicineBatch Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("updateMedicineBatch Supabase error:");
       }
     } else if (MedHub.supabaseClient && this._isUuid(String(medicineId)) && expPg) {
       // If no batchId existed yet, create one when user sets expiry/qty in Edit Medicine
@@ -2784,7 +2784,7 @@ MedHub.api = {
           }));
         }
       } catch (e) {
-        console.warn("getAllStockBatches Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("getAllStockBatches Supabase error:");
       }
     }
 
@@ -2900,7 +2900,7 @@ MedHub.api = {
             return mapped;
           }
         } catch (e) {
-          console.warn("Bills query fallback:", e);
+          MedHub.safeWarn && MedHub.safeWarn("Bills query fallback:");
         }
       }
       return this._getLocalBills().map(b => this._unpackBillMeta(b));
@@ -3109,7 +3109,7 @@ MedHub.api = {
           return savedBill;
         }
       } catch (e) {
-        console.warn("createBill Supabase error, falling back to local:", e);
+        MedHub.safeWarn && MedHub.safeWarn("createBill Supabase error");
       }
     }
 
@@ -3358,7 +3358,7 @@ MedHub.api = {
           }
         }
       } catch (e) {
-        console.warn("updateBill Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("updateBill Supabase error:");
       }
     }
 
@@ -3463,7 +3463,7 @@ MedHub.api = {
           if (!delErr) deletedCloud = true;
         }
       } catch (e) {
-        console.warn("deleteBill Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("deleteBill Supabase error:");
       }
     }
 
@@ -3609,7 +3609,7 @@ MedHub.api = {
           if (!res.error && res.data) updated = res.data;
         }
       } catch (e) {
-        console.warn("updateSupplier Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("updateSupplier Supabase error:");
       }
     }
     const list = this._getLocalSuppliers();
@@ -3629,7 +3629,7 @@ MedHub.api = {
       try {
         await MedHub.supabaseClient.from("suppliers").delete().eq("id", id);
       } catch (e) {
-        console.warn("deleteSupplier Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("deleteSupplier Supabase error:");
       }
     }
     let list = this._getLocalSuppliers();
@@ -3693,7 +3693,7 @@ MedHub.api = {
         }
       }
     } catch (e) {
-      console.warn("Batch Supabase upsert err:", e);
+      MedHub.safeWarn && MedHub.safeWarn("Batch Supabase upsert err:");
     }
   },
 
@@ -3904,7 +3904,7 @@ MedHub.api = {
         }
       }
     } catch (e) {
-      console.warn("purchase_items sync warn:", e);
+      MedHub.safeWarn && MedHub.safeWarn("purchase_items sync warn:");
     }
   },
 
@@ -4021,7 +4021,7 @@ MedHub.api = {
           await this._syncPurchaseItemsToSupabase(res.data.id, purchaseData.items || [], storeId);
         }
       } catch (e) {
-        console.warn("createPurchase Supabase error, stored locally:", e);
+        MedHub.safeWarn && MedHub.safeWarn("createPurchase Supabase error");
       }
     }
 
@@ -4091,7 +4091,7 @@ MedHub.api = {
           await this._syncPurchaseItemsToSupabase(id, updatedData.items, storeId);
         }
       } catch (e) {
-        console.warn("updatePurchase Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("updatePurchase Supabase error:");
       }
     }
 
@@ -4148,7 +4148,7 @@ MedHub.api = {
           .delete()
           .eq("id", id);
       } catch (e) {
-        console.warn("deletePurchase Supabase error:", e);
+        MedHub.safeWarn && MedHub.safeWarn("deletePurchase Supabase error:");
       }
     }
 

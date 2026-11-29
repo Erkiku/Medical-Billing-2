@@ -442,7 +442,7 @@ MedHub.login = {
           self.currentStep = 2; // Transition to Step 2 for 1st time setup only
           self.render(container);
         } catch (err) {
-          console.error("Login error:", err);
+          MedHub.safeWarn && MedHub.safeWarn("Login error");
           self.authError = err?.message || "Login failed unexpectedly. Please try again.";
           MedHub.toast(self.authError, "danger");
           self.render(container);
@@ -631,13 +631,13 @@ MedHub.login = {
             last_login_at: new Date().toISOString()
           })
           .eq("id", storeId)
-      ).catch(err => console.warn("Background store sync error:", err));
+      ).catch(() => MedHub.safeWarn && MedHub.safeWarn("Background store sync notice"));
     } else if (MedHub.supabaseClient && storePayload) {
       MedHub.api.saveStoreSettings({
         ...MedHub.state.store,
         last_login_user: username,
         last_login_at: new Date().toISOString()
-      }, email).catch(err => console.warn("Background store sync error:", err));
+      }, email).catch(() => MedHub.safeWarn && MedHub.safeWarn("Background store sync notice"));
     }
 
     // 4. Update sidebar avatar & name

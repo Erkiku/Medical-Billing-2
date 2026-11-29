@@ -299,7 +299,7 @@ MedHub.initSupabaseClient = function (customUrl, customKey) {
       MedHub.supabaseAnonKey = key;
       MedHub.isLiveSupabase = Boolean(MedHub.supabaseClient);
     } catch (err) {
-      console.warn("Supabase init error:", err);
+      MedHub.safeWarn("Supabase init fallback");
       MedHub.supabaseClient = MedHub._createFetchSupabaseClient(url, key);
       MedHub.isLiveSupabase = Boolean(MedHub.supabaseClient);
     }
@@ -538,7 +538,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261129f" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261129g" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -549,7 +549,351 @@ MedHub.renderLogo = function (size = 42) {
   `;
 };
 
-// 4. UTILITIES
+// 4. PRIVACY, CONSOLE GUARD & OFFLINE ISO-18004 QR GENERATOR (Zero external requests / zero console leaks)
+MedHub.DEBUG_CONSOLE = false;
+MedHub.safeWarn = function (label) {
+  if (!MedHub.DEBUG_CONSOLE) return;
+  if (typeof console !== "undefined" && typeof console.warn === "function") {
+    console.warn("[MediCare]", String(label || "notice"));
+  }
+};
+
+MedHub._qrBuildMatrix = function (text) {
+  const bytes = [];
+  const raw = unescape(encodeURIComponent(String(text || "")));
+  for (let i = 0; i < raw.length; i++) bytes.push(raw.charCodeAt(i) & 0xff);
+
+  // Version 1..10 Error Correction Level M: [totalDataCw, ecPerBlk, blocksArray, alignCenters, remBits]
+  const VERSIONS_M = [
+    null,
+    [16, 10, [16], [], 0],
+    [28, 16, [28], [6, 18], 7],
+    [44, 26, [44], [6, 22], 7],
+    [64, 18, [32, 32], [6, 26], 7],
+    [86, 24, [43, 43], [6, 30], 7],
+    [108, 16, [27, 27, 27, 27], [6, 34], 7],
+    [124, 18, [31, 31, 31, 31], [6, 22, 38], 0],
+    [154, 22, [38, 38, 39, 39], [6, 24, 42], 0],
+    [182, 22, [36, 36, 36, 37, 37], [6, 26, 46], 0],
+    [216, 26, [43, 43, 43, 43, 44], [6, 28, 50], 3]
+  ];
+
+  let ver = 1;
+  while (ver <= 10) {
+    const ccBits = ver < 10 ? 8 : 16;
+    const capBytes = VERSIONS_M[ver][0] - (ccBits === 8 ? 2 : 3);
+    if (bytes.length <= capBytes) break;
+    ver++;
+  }
+  if (ver > 10) {
+    ver = 10;
+    bytes.length = 213;
+  }
+
+  const [totalDataCw, ecPerBlk, blocksSpec, alignCenters, remBits] = VERSIONS_M[ver];
+  const n = ver * 4 + 17;
+
+  // GF(256) with primitive polynomial 0x11d
+  const EXP = new Uint8Array(512);
+  const LOG = new Uint8Array(256);
+  for (let i = 0, x = 1; i < 255; i++) {
+    EXP[i] = x;
+    EXP[i + 255] = x;
+    LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : EXP[LOG[a] + LOG[b]];
+
+  const rsPoly = (deg) => {
+    let p = [1];
+    for (let i = 0; i < deg; i++) {
+      const next = new Array(p.length + 1).fill(0);
+      const root = EXP[i];
+      for (let j = 0; j < p.length; j++) {
+        next[j] ^= p[j];
+        next[j + 1] ^= gfMul(p[j], root);
+      }
+      p = next;
+    }
+    return p;
+  };
+  const rsEncode = (data, ecLen) => {
+    const gen = rsPoly(ecLen);
+    const buf = data.concat(new Array(ecLen).fill(0));
+    for (let i = 0; i < data.length; i++) {
+      const coef = buf[i];
+      if (coef !== 0) {
+        for (let j = 0; j < gen.length; j++) {
+          buf[i + j] ^= gfMul(gen[j], coef);
+        }
+      }
+    }
+    return buf.slice(data.length);
+  };
+
+  // Encode Byte-mode bitstream
+  const bits = [];
+  const pushBits = (val, len) => {
+    for (let b = len - 1; b >= 0; b--) bits.push((val >>> b) & 1);
+  };
+  pushBits(0b0100, 4); // Byte mode
+  pushBits(bytes.length, ver < 10 ? 8 : 16);
+  for (const byteVal of bytes) pushBits(byteVal, 8);
+  const maxDataBits = totalDataCw * 8;
+  const termLen = Math.min(4, maxDataBits - bits.length);
+  pushBits(0, termLen);
+  while (bits.length % 8 !== 0) bits.push(0);
+  const padBytes = [0xec, 0x11];
+  for (let idx = 0; bits.length < maxDataBits; idx++) {
+    pushBits(padBytes[idx % 2], 8);
+  }
+
+  const dataCw = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0;
+    for (let b = 0; b < 8; b++) v = (v << 1) | bits[i + b];
+    dataCw.push(v);
+  }
+
+  // Split into blocks & compute RS EC codewords
+  const dataBlocks = [];
+  const ecBlocks = [];
+  let offset = 0;
+  for (const blLen of blocksSpec) {
+    const blk = dataCw.slice(offset, offset + blLen);
+    offset += blLen;
+    dataBlocks.push(blk);
+    ecBlocks.push(rsEncode(blk, ecPerBlk));
+  }
+
+  const interleaved = [];
+  const maxDataLen = Math.max(...blocksSpec);
+  for (let i = 0; i < maxDataLen; i++) {
+    for (const blk of dataBlocks) if (i < blk.length) interleaved.push(blk[i]);
+  }
+  for (let i = 0; i < ecPerBlk; i++) {
+    for (const ecBlk of ecBlocks) if (i < ecBlk.length) interleaved.push(ecBlk[i]);
+  }
+
+  const streamBits = [];
+  for (const cw of interleaved) {
+    for (let b = 7; b >= 0; b--) streamBits.push((cw >>> b) & 1);
+  }
+  for (let i = 0; i < remBits; i++) streamBits.push(0);
+
+  // Build base matrix with function patterns
+  const mat = Array.from({ length: n }, () => new Int8Array(n)); // 0=empty, 1=black-data, -1=white-reserved? Use separate isFunc
+  const isFunc = Array.from({ length: n }, () => new Uint8Array(n));
+  const setFunc = (r, c, dark) => {
+    if (r >= 0 && r < n && c >= 0 && c < n) {
+      mat[r][c] = dark ? 1 : 0;
+      isFunc[r][c] = 1;
+    }
+  };
+
+  const drawFinder = (r0, c0) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        const r = r0 + dr, c = c0 + dc;
+        if (r < 0 || r >= n || c < 0 || c >= n) continue;
+        const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const dark = inOuter && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+        setFunc(r, c, dark);
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(0, n - 7);
+  drawFinder(n - 7, 0);
+
+  // Alignment patterns
+  for (let i = 0; i < alignCenters.length; i++) {
+    for (let j = 0; j < alignCenters.length; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === alignCenters.length - 1) || (i === alignCenters.length - 1 && j === 0)) continue;
+      const cr = alignCenters[i], cc = alignCenters[j];
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          setFunc(cr + dr, cc + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+        }
+      }
+    }
+  }
+
+  // Timing patterns
+  for (let i = 8; i < n - 8; i++) {
+    if (!isFunc[6][i]) setFunc(6, i, i % 2 === 0);
+    if (!isFunc[i][6]) setFunc(i, 6, i % 2 === 0);
+  }
+
+  // Dark module & reserve format info
+  setFunc(n - 8, 8, true);
+  for (let i = 0; i < 9; i++) {
+    if (!isFunc[8][i]) setFunc(8, i, false);
+    if (!isFunc[i][8]) setFunc(i, 8, false);
+  }
+  for (let i = 0; i < 8; i++) {
+    setFunc(8, n - 1 - i, false);
+    if (i < 7) setFunc(n - 1 - i, 8, false);
+  }
+
+  // Reserve & write Version Info (v >= 7)
+  if (ver >= 7) {
+    let rem = ver;
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ (((rem >>> 11) & 1) * 0x1f25);
+    const vBits = (ver << 12) | rem;
+    for (let i = 0; i < 18; i++) {
+      const dark = Boolean((vBits >>> i) & 1);
+      const a = Math.floor(i / 3), b = (n - 11) + (i % 3);
+      setFunc(a, b, dark);
+      setFunc(b, a, dark);
+    }
+  }
+
+  // Zig-zag place codeword bits
+  let bitIdx = 0;
+  let upward = true;
+  for (let col = n - 1; col >= 1; col -= 2) {
+    if (col === 6) col--;
+    for (let i = 0; i < n; i++) {
+      const r = upward ? (n - 1 - i) : i;
+      for (let k = 0; k < 2; k++) {
+        const c = col - k;
+        if (!isFunc[r][c]) {
+          mat[r][c] = bitIdx < streamBits.length ? streamBits[bitIdx++] : 0;
+        }
+      }
+    }
+    upward = !upward;
+  }
+
+  const applyFormat = (grid, maskId) => {
+    const fmtData = (0b00 << 3) | maskId; // EC level M = 00
+    let rem = fmtData;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ (((rem >>> 9) & 1) * 0x537);
+    const fmt = ((fmtData << 10) | rem) ^ 0x5412;
+    for (let i = 0; i <= 5; i++) grid[8][i] = (fmt >>> (14 - i)) & 1;
+    grid[8][7] = (fmt >>> 8) & 1;
+    grid[8][8] = (fmt >>> 7) & 1;
+    grid[7][8] = (fmt >>> 6) & 1;
+    for (let i = 9; i <= 14; i++) grid[14 - i][8] = (fmt >>> (14 - i)) & 1;
+    for (let i = 0; i <= 7; i++) grid[n - 1 - i][8] = (fmt >>> (14 - i)) & 1;
+    for (let i = 0; i <= 7; i++) grid[8][n - 8 + i] = (fmt >>> (7 - i)) & 1;
+  };
+
+  const maskFns = [
+    (r, c) => (r + c) % 2 === 0,
+    (r) => r % 2 === 0,
+    (r, c) => c % 3 === 0,
+    (r, c) => (r + c) % 3 === 0,
+    (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+    (r, c) => ((r * c) % 2 + (r * c) % 3) === 0,
+    (r, c) => (((r * c) % 2 + (r * c) % 3) % 2) === 0,
+    (r, c) => (((r + c) % 2 + (r * c) % 3) % 2) === 0
+  ];
+
+  let bestGrid = null;
+  let bestScore = Infinity;
+  for (let m = 0; m < 8; m++) {
+    const grid = mat.map((row, r) => row.map((v, c) => isFunc[r][c] ? v : (v ^ (maskFns[m](r, c) ? 1 : 0))));
+    applyFormat(grid, m);
+    let score = 0;
+    for (let r = 0; r < n; r++) {
+      let run = 1;
+      for (let c = 1; c < n; c++) {
+        if (grid[r][c] === grid[r][c - 1]) { run++; if (run === 5) score += 3; else if (run > 5) score += 1; }
+        else run = 1;
+      }
+      for (let c = 0; c <= n - 11; c++) {
+        if (grid[r][c] && !grid[r][c + 1] && grid[r][c + 2] && grid[r][c + 3] && grid[r][c + 4] && !grid[r][c + 5] && grid[r][c + 6] && !grid[r][c + 7] && !grid[r][c + 8] && !grid[r][c + 9] && !grid[r][c + 10]) score += 40;
+        if (!grid[r][c] && !grid[r][c + 1] && !grid[r][c + 2] && !grid[r][c + 3] && grid[r][c + 4] && !grid[r][c + 5] && grid[r][c + 6] && grid[r][c + 7] && grid[r][c + 8] && !grid[r][c + 9] && grid[r][c + 10]) score += 40;
+      }
+    }
+    for (let c = 0; c < n; c++) {
+      let run = 1;
+      for (let r = 1; r < n; r++) {
+        if (grid[r][c] === grid[r - 1][c]) { run++; if (run === 5) score += 3; else if (run > 5) score += 1; }
+        else run = 1;
+      }
+      for (let r = 0; r <= n - 11; r++) {
+        if (grid[r][c] && !grid[r + 1][c] && grid[r + 2][c] && grid[r + 3][c] && grid[r + 4][c] && !grid[r + 5][c] && grid[r + 6][c] && !grid[r + 7][c] && !grid[r + 8][c] && !grid[r + 9][c] && !grid[r + 10][c]) score += 40;
+        if (!grid[r][c] && !grid[r + 1][c] && !grid[r + 2][c] && !grid[r + 3][c] && grid[r + 4][c] && !grid[r + 5][c] && grid[r + 6][c] && grid[r + 7][c] && grid[r + 8][c] && !grid[r + 9][c] && grid[r + 10][c]) score += 40;
+      }
+    }
+    let darkCount = 0;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (grid[r][c]) darkCount++;
+        if (r < n - 1 && c < n - 1 && grid[r][c] === grid[r][c + 1] && grid[r][c] === grid[r + 1][c] && grid[r][c] === grid[r + 1][c + 1]) score += 3;
+      }
+    }
+    const pct = Math.abs(Math.floor((darkCount * 100) / (n * n)) - 50) / 5;
+    score += Math.floor(pct) * 10;
+    if (score < bestScore) {
+      bestScore = score;
+      bestGrid = grid;
+    }
+  }
+  return bestGrid;
+};
+
+MedHub.generateQrSvgDataUrl = function (text, size = 140) {
+  const grid = this._qrBuildMatrix(text);
+  const n = grid.length;
+  const pad = 2;
+  const vb = n + pad * 2;
+  const pathParts = [];
+  for (let r = 0; r < n; r++) {
+    let c = 0;
+    while (c < n) {
+      if (grid[r][c]) {
+        const start = c;
+        while (c < n && grid[r][c]) c++;
+        pathParts.push(`M${start + pad} ${r + pad}h${c - start}v1h-${c - start}z`);
+      } else {
+        c++;
+      }
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vb} ${vb}" width="${size}" height="${size}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path d="${pathParts.join("")}" fill="#000000"/></svg>`;
+  const encodeBase64Ascii = (str) => {
+    if (typeof btoa === "function") return btoa(str);
+    if (typeof Buffer !== "undefined") return Buffer.from(str, "utf8").toString("base64");
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let out = "";
+    for (let i = 0; i < str.length; i += 3) {
+      const a = str.charCodeAt(i) & 0xff;
+      const b = i + 1 < str.length ? (str.charCodeAt(i + 1) & 0xff) : 0;
+      const c = i + 2 < str.length ? (str.charCodeAt(i + 2) & 0xff) : 0;
+      const triple = (a << 16) | (b << 8) | c;
+      out += chars[(triple >>> 18) & 63];
+      out += chars[(triple >>> 12) & 63];
+      out += i + 1 < str.length ? chars[(triple >>> 6) & 63] : "=";
+      out += i + 2 < str.length ? chars[triple & 63] : "=";
+    }
+    return out;
+  };
+  return `data:image/svg+xml;base64,${encodeBase64Ascii(svg)}`;
+};
+
+MedHub.getUpiQrSrc = function (store, amount = null, billNo = null, size = 140) {
+  const s = store || {};
+  if (s.custom_qr_image && String(s.custom_qr_image).trim()) {
+    return String(s.custom_qr_image).trim();
+  }
+  const upiId = (s.upi_id || "sagarstore@upi").trim();
+  const payeeName = (s.payee_name || s.store_name || "Pharmacy").trim();
+  const params = [
+    `pa=${encodeURIComponent(upiId)}`,
+    `pn=${encodeURIComponent(payeeName)}`,
+    ...(amount !== null && amount !== undefined && Number(amount) > 0 ? [`am=${Number(amount).toFixed(2)}`] : []),
+    `cu=INR`,
+    ...(billNo !== null && billNo !== undefined ? [`tn=${encodeURIComponent(`Bill-${billNo}`)}`] : [])
+  ];
+  return this.generateQrSvgDataUrl(`upi://pay?${params.join("&")}`, size);
+};
+
+// 5. UTILITIES
 MedHub.rupee = function (val) {
   return "₹" + Number(val || 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
@@ -773,7 +1117,7 @@ MedHub.exportToExcel = function (data, fileName, sheetName = "Data") {
       MedHub.toast(`Excel downloaded: ${fileName}.xlsx`, "success");
       return;
     } catch (err) {
-      console.warn("XLSX export error:", err);
+      MedHub.safeWarn("XLSX export fallback");
     }
   }
   const keys = Object.keys(data[0]);
@@ -889,7 +1233,7 @@ MedHub.exportToPdf = function (elementId, fileName) {
     const safetyTimer = setTimeout(() => {
       if (!finished) {
         cleanup();
-        console.warn("PDF generation timeout, opening print preview");
+        MedHub.safeWarn("PDF generation timeout, opening print preview");
         window.print();
       }
     }, 20000);
@@ -899,11 +1243,11 @@ MedHub.exportToPdf = function (elementId, fileName) {
       clearTimeout(safetyTimer);
       cleanup();
       MedHub.toast(`PDF download ho gaya: ${fileName}.pdf`, "success");
-    }).catch(err => {
+    }).catch(() => {
       finished = true;
       clearTimeout(safetyTimer);
       cleanup();
-      console.warn("PDF export err:", err);
+      MedHub.safeWarn("PDF export fallback");
       MedHub.toast("Direct print dialog khol rahe hain...", "warning");
       window.print();
     });
