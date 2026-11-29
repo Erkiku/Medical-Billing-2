@@ -64,10 +64,10 @@ MedHub.router = {
         <!-- SIDEBAR NAVIGATION (SCREENSHOT 3 EXACT LAYOUT) -->
         <aside class="sidebar" id="app-sidebar">
           <div class="sidebar-brand">
-            ${MedHub.renderLogo ? MedHub.renderLogo(34) : `
-              <span class="brand-logo-icon">💊</span>
+            ${MedHub.renderLogo ? MedHub.renderLogo(42) : `
+              <img src="images/medicare-logo.png?v=20261129d" alt="MediCare Medical Emblem" width="42" height="42" class="brand-caduceus-img" />
               <div class="brand-text-wrap">
-                <span class="brand-title">MedEduHub</span>
+                <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
                 <span class="brand-sub">${isSuper ? 'Developer Console' : 'Pharma OS v2.0'}</span>
               </div>
             `}

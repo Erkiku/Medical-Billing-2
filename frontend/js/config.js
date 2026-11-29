@@ -534,39 +534,14 @@ MedHub.updateUserBadge = function (name, role) {
   if (roleEl) roleEl.textContent = currentRole;
 };
 
-// WORLD-CLASS MEDICAL OS LOGO EMBLEM & BRAND TYPOGRAPHY
-MedHub.renderLogo = function (size = 38) {
+// WORLD-CLASS MEDICAL OS LOGO EMBLEM & BRAND TYPOGRAPHY (Full-HD Caduceus + MediCare)
+MedHub.renderLogo = function (size = 42) {
   return `
-    <div class="brand-logo-emblem" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <svg width="${size}" height="${size}" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 4px 10px rgba(37, 99, 235, 0.4)); overflow: visible;">
-        <defs>
-          <linearGradient id="medPillBlue" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#60a5fa" />
-            <stop offset="50%" stop-color="#2563eb" />
-            <stop offset="100%" stop-color="#1e40af" />
-          </linearGradient>
-          <linearGradient id="medPillWhite" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="65%" stop-color="#f8fafc" />
-            <stop offset="100%" stop-color="#e2e8f0" />
-          </linearGradient>
-        </defs>
-        <!-- Slanted 3D Precision Capsule -->
-        <g transform="rotate(-38 22 22)">
-          <!-- Top Cap (Vibrant Royal Blue) -->
-          <path d="M13 12 C13 5.5 17 2 22 2 C27 2 31 5.5 31 12 L31 21 L13 21 Z" fill="url(#medPillBlue)" />
-          <!-- Bottom Body (Pearl White) -->
-          <path d="M13 23 L31 23 L31 32 C31 38.5 27 42 22 42 C17 42 13 38.5 13 32 Z" fill="url(#medPillWhite)" />
-          <!-- Center Divider Band -->
-          <rect x="12" y="20.5" width="20" height="2.5" rx="1" fill="#09090b" fill-opacity="0.3" />
-          <!-- Specular Glare / 3D Reflection -->
-          <path d="M15 7 C16.5 4.5 19 3.5 21 3.5 L21 20 L15 20 Z" fill="#ffffff" fill-opacity="0.45" />
-          <path d="M15 24 L21 24 L21 39 C19 39 16.5 37.5 15 35 Z" fill="#ffffff" fill-opacity="0.3" />
-        </g>
-      </svg>
+    <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
+      <img src="images/medicare-logo.png?v=20261129d" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
-      <span class="brand-title">Med<span class="brand-title-edu">Edu</span><span class="brand-title-hub">Hub</span></span>
+      <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
       <span class="brand-sub">
         <span class="brand-status-dot"></span> PHARMA OS <span class="brand-v-tag">v2.0</span>
       </span>

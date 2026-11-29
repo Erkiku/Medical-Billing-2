@@ -47,14 +47,14 @@ MedHub.login = {
                 <path d="M18 24H30V36C30 39.3137 27.3137 42 24 42C20.6863 42 18 39.3137 18 36V24Z" fill="#389d97"/>
               </svg>
             </div>
-            ${this.currentStep === 2 ? `<span class="template-top-brand-text">MedEduHub Medical</span>` : ''}
+            ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
           </div>
 
           <!-- MAIN HERO TYPOGRAPHY & LOGIN SECTION -->
           <div class="login-teal-content ${this.currentStep === 2 ? 'step2-active' : ''}">
             ${this.currentStep === 1 ? `
               <h1 class="template-hero-title">
-                MedEduHub<br>Medical
+                MediCare<br>Medical
               </h1>
               <p class="template-hero-subtitle">
                 Where precision pharmacy care comes first
