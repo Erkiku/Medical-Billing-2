@@ -538,7 +538,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261129d" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261129e" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>

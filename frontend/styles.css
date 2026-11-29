@@ -3319,6 +3319,46 @@ input[type="number"] {
   color: #222222;
 }
 
+.classic-terms-box {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #666666;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #222222;
+}
+
+.classic-terms-title {
+  font-weight: 800;
+  text-transform: uppercase;
+  font-size: 9.5px;
+  margin-bottom: 2px;
+}
+
+.classic-terms-text {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.digital-terms-box {
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: var(--cream-hover);
+  border: 1px solid var(--cream-border);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--black-soft);
+  line-height: 1.45;
+}
+
+.digital-terms-box strong {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  color: var(--black-deep);
+  margin-bottom: 2px;
+}
+
 .classic-footer-brand {
   text-align: center;
   font-size: 11px;
@@ -3717,6 +3757,7 @@ input[type="number"] {
   .classic-qr-container,
   .classic-total-row,
   .classic-words-line,
+  .classic-terms-box,
   .classic-footer-brand {
     page-break-inside: avoid !important;
     break-inside: avoid !important;

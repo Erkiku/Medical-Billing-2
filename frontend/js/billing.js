@@ -38,7 +38,7 @@ MedHub.billing = {
         <div class="marg-erp-shell">
           <div class="marg-blue-header marg-erp-topbar">
             <div class="marg-header-left">
-              <span class="marg-logo-text">${editingBill ? `✏️ MARG ERP 9+ • EDIT INVOICE #${editingBill.bill_no}` : "⚡ MARG ERP 9+ • SALE / BILLING ENTRY"}</span>
+              <span class="marg-logo-text">${editingBill ? `✏️ EDIT INVOICE #${editingBill.bill_no}` : "SALE / BILLING ENTRY"}</span>
               <span class="marg-mode-badge" style="${editingBill ? "background:#fef3c7;color:#92400e;border-color:#fcd34d;" : ""}">${editingBill ? `EDIT MODE • BILL #${editingBill.bill_no}` : "TYPE: LOCAL / RETAIL"}</span>
               ${editingBill ? `
                 <button type="button" id="btn-cancel-bill-edit" style="margin-left:8px;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,0.18);color:#ffffff;border:1px solid rgba(255,255,255,0.4);font-size:11px;font-weight:700;cursor:pointer;">
@@ -1416,6 +1416,15 @@ MedHub.billing = {
 
     const items = (bill.items && bill.items.length) ? bill.items : (bill.bill_items || []);
     const fullAddressLine = [store.address, store.city, store.state].filter(Boolean).join(", ") + (store.pincode ? ` - ${store.pincode}` : "");
+    const stripSec = MedHub.api && typeof MedHub.api._stripSecurityMarker === "function"
+      ? (v) => MedHub.api._stripSecurityMarker(v)
+      : (v) => String(v || "").replace(/__sec_meta__[\s\S]*$/i, "").trim();
+    const rawTermsText = stripSec(store.bill_terms !== undefined && store.bill_terms !== "" ? store.bill_terms : (store.bill_footer || "")).trim();
+    const billTermsHtml = rawTermsText
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\r?\n/g, "<br/>");
 
     // Store Payment QR Resolution: Use store's custom uploaded QR or dynamic UPI QR
     const upiId = store.upi_id || "sagarstore@upi";
@@ -1596,6 +1605,13 @@ MedHub.billing = {
                   ${amountInWords}
                 </div>
 
+                ${billTermsHtml ? `
+                  <div class="classic-terms-box">
+                    <div class="classic-terms-title">Terms &amp; Conditions:</div>
+                    <div class="classic-terms-text">${billTermsHtml}</div>
+                  </div>
+                ` : ""}
+
                 <!-- FOOTER -->
                 <div class="classic-footer-brand">
                   ${store.store_name || "MEDICAL STORE"}
@@ -1695,6 +1711,13 @@ MedHub.billing = {
                     </a>
                   </div>
                 </div>
+
+                ${billTermsHtml ? `
+                  <div class="digital-terms-box">
+                    <strong>Terms &amp; Conditions:</strong>
+                    <div>${billTermsHtml}</div>
+                  </div>
+                ` : ""}
 
                 <!-- Digital Actions -->
                 <div class="digital-actions-grid">
