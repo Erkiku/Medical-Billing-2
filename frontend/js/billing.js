@@ -236,9 +236,14 @@ MedHub.billing = {
                   <span id="summary-grand-total" class="grand-total-val">${MedHub.rupee(this.calculateGrandTotal())}</span>
                 </div>
               </div>
-              <button type="button" id="btn-save-print" class="btn-primary-large" style="margin-top: 10px;" ${MedHub.state.cart.length === 0 ? 'disabled' : ''}>
-                ${MedHub.icons.print} ${editingBill ? `Update & Print Bill #${editingBill.bill_no} (F9)` : "Complete & Print Bill (F9)"}
-              </button>
+              <div class="marg-bill-action-row">
+                <button type="button" id="btn-save-only" class="btn-secondary-large" ${MedHub.state.cart.length === 0 ? 'disabled' : ''} title="Save directly to Invoices without printing">
+                  ${editingBill ? "Save Changes" : "Save"}
+                </button>
+                <button type="button" id="btn-save-print" class="btn-primary-large" ${MedHub.state.cart.length === 0 ? 'disabled' : ''}>
+                  ${MedHub.icons.print} ${editingBill ? `Update & Print Bill #${editingBill.bill_no} (F9)` : "Complete & Print Bill (F9)"}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1039,8 +1044,9 @@ MedHub.billing = {
       self.cancelEditMode();
     });
 
-    // Complete & Print Bill
-    container.querySelector("#btn-save-print")?.addEventListener("click", () => self.submitBill());
+    // Save Bill Only (no print popup) & Complete + Print Bill
+    container.querySelector("#btn-save-only")?.addEventListener("click", () => self.submitBill({ print: false }));
+    container.querySelector("#btn-save-print")?.addEventListener("click", () => self.submitBill({ print: true }));
 
     // Global Shortcut F9 to Print Bill (deduplicated across re-renders)
     if (this._f9Handler) {
@@ -1116,6 +1122,7 @@ MedHub.billing = {
     const fillerBody = document.getElementById("marg-filler-rows");
     const countEl = document.getElementById("cart-count");
     const printBtn = document.getElementById("btn-save-print");
+    const saveOnlyBtn = document.getElementById("btn-save-only");
 
     if (tableBody) tableBody.innerHTML = this.renderCartRows();
     if (fillerBody) {
@@ -1128,6 +1135,7 @@ MedHub.billing = {
     }
     if (countEl) countEl.innerText = MedHub.state.cart.length;
     if (printBtn) printBtn.disabled = MedHub.state.cart.length === 0;
+    if (saveOnlyBtn) saveOnlyBtn.disabled = MedHub.state.cart.length === 0;
 
     this.updateTotals();
   },
@@ -1265,12 +1273,13 @@ MedHub.billing = {
     }
   },
 
-  async submitBill() {
+  async submitBill(options = {}) {
     if (this._isSubmittingBill) return;
     if (!MedHub.state.cart.length) {
       MedHub.toast("Cart me koi dawai nahi hai", "warning");
       return;
     }
+    const shouldPrint = options.print !== false;
 
     const domCustName = document.getElementById("cust-name");
     const domCustMobile = document.getElementById("cust-mobile");
@@ -1323,7 +1332,9 @@ MedHub.billing = {
 
     this._isSubmittingBill = true;
     const saveBtn = document.getElementById("btn-save-print");
+    const saveOnlyBtn = document.getElementById("btn-save-only");
     if (saveBtn) saveBtn.disabled = true;
+    if (saveOnlyBtn) saveOnlyBtn.disabled = true;
 
     try {
       const savedBill = editingBill
@@ -1338,12 +1349,14 @@ MedHub.billing = {
         MedHub.toast(
           editingBill
             ? `Invoice #${editingBill.bill_no || savedBill.bill_no} successfully updated!`
-            : `Bill #${savedBill.bill_no} successfully generated!`,
+            : (shouldPrint ? `Bill #${savedBill.bill_no} successfully generated!` : `Bill #${savedBill.bill_no} saved in Invoices!`),
           "success"
         );
 
-        // Show Invoice Preview / Print Modal
-        this.showInvoiceModal(savedBill);
+        // Show Invoice Preview / Print Modal only when print option is selected
+        if (shouldPrint) {
+          this.showInvoiceModal(savedBill);
+        }
 
         // Reset cart, edit mode & fields
         MedHub.state.editingBill = null;
@@ -1363,7 +1376,9 @@ MedHub.billing = {
     } finally {
       this._isSubmittingBill = false;
       const btnNow = document.getElementById("btn-save-print");
-      if (btnNow) btnNow.disabled = false;
+      const btnOnlyNow = document.getElementById("btn-save-only");
+      if (btnNow) btnNow.disabled = MedHub.state.cart.length === 0;
+      if (btnOnlyNow) btnOnlyNow.disabled = MedHub.state.cart.length === 0;
     }
   },
 
