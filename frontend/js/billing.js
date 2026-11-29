@@ -1490,14 +1490,11 @@ MedHub.billing = {
                   </div>
                 </div>
 
-                <!-- PATIENT & DOCTOR TWO-COLUMN METADATA (WITH INNER ZERO-SPACE STAMP) -->
+                <!-- PATIENT & DOCTOR TWO-COLUMN METADATA -->
                 <div class="classic-meta-grid">
                   <div>
                     <p><strong>Patient Name :</strong> ${(bill.customer_name || "Walk-in Customer").toUpperCase()}</p>
                     <p><strong>Doctor Name :</strong> ${(bill.doctor_name || "Self").toUpperCase()}</p>
-                  </div>
-                  <div class="classic-meta-stamp-inner" aria-hidden="true">
-                    ${isPaid ? `<span class="classic-stamp-paid">PAID</span>` : `<span class="classic-stamp-due">DUE</span>`}
                   </div>
                   <div class="classic-meta-right">
                     <p><strong>Invoice No :</strong> A01${String(bill.bill_no).padStart(4, "0")}</p>
