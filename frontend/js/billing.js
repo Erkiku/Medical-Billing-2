@@ -182,7 +182,7 @@ MedHub.billing = {
                 <button type="button" class="pay-chip ${MedHub.state.paymentMode === 'CASH' ? 'active' : ''}" data-mode="CASH">Cash</button>
                 <button type="button" class="pay-chip ${MedHub.state.paymentMode === 'UPI' ? 'active' : ''}" data-mode="UPI">UPI / QR</button>
                 <button type="button" class="pay-chip ${MedHub.state.paymentMode === 'CARD' ? 'active' : ''}" data-mode="CARD">Card</button>
-                <button type="button" class="pay-chip ${MedHub.state.paymentMode === 'CREDIT' ? 'active' : ''}" data-mode="CREDIT">Udhaar</button>
+                <button type="button" class="pay-chip ${MedHub.state.paymentMode === 'CREDIT' ? 'active' : ''}" data-mode="CREDIT">Credit</button>
               </div>
               <div class="marg-received-row">
                 <label class="marg-pf-lbl" for="amt-received">Amount Received (₹):</label>
@@ -191,7 +191,7 @@ MedHub.billing = {
                   value="${MedHub.state.amountReceived !== undefined && MedHub.state.amountReceived !== null ? MedHub.state.amountReceived : ''}" />
               </div>
               <div id="pos-due-preview-row" style="margin-top: 6px; padding: 5px 10px; border-radius: 6px; background: var(--cream-hover); border: 1px solid var(--cream-border); display: flex; justify-content: space-between; align-items: center; font-size: 12px;">
-                <span style="font-weight: 700; color: var(--black-soft);">Balance Due (Udhaar):</span>
+                <span style="font-weight: 700; color: var(--black-soft);">Balance Due (Credit):</span>
                 <strong id="pos-due-amount" style="color: ${this.calculatePaymentBreakdown().dueAmount > 0 ? '#dc2626' : '#16a34a'};">${MedHub.rupee(this.calculatePaymentBreakdown().dueAmount)}</strong>
               </div>
               <div id="pos-counter-qr" style="margin-top: 8px; padding: 8px 10px; background: var(--cream-hover); border-radius: 6px; border: 1px dashed var(--cream-border-dark); display: ${MedHub.state.paymentMode === 'UPI' ? 'flex' : 'none'}; align-items: center; gap: 10px;">
@@ -1693,7 +1693,7 @@ MedHub.billing = {
                       <strong>₹${Number(bill.paid_amount || 0).toFixed(2)}</strong>
                     </div>
                     <div class="digital-summary-row" style="color: #dc2626; font-weight: 800;">
-                      <span>Balance Due (Udhaar):</span>
+                      <span>Balance Due (Credit):</span>
                       <span>₹${dueAmt.toFixed(2)}</span>
                     </div>
                   </div>
