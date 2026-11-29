@@ -19,6 +19,11 @@ MedHub.billing = {
     }
     const store = { ...MedHub.defaultStore, ...MedHub.state.store };
     const editingBill = MedHub.state.editingBill || null;
+    const escAttr = (val) => String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
     const todayStr = new Date().toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "2-digit",
@@ -51,15 +56,15 @@ MedHub.billing = {
             <div class="marg-party-row">
               <div class="marg-party-field marg-pf-name">
                 <label class="marg-pf-lbl" for="cust-name">Name / Patient <span class="req">*</span></label>
-                <input type="text" id="cust-name" class="marg-erp-input"
+                <input type="text" id="cust-name" class="marg-erp-input" autocomplete="off"
                   placeholder="Enter the patient name"
-                  value="${MedHub.state.customer.name || ""}" />
+                  value="${escAttr(MedHub.state.customer.name || "")}" />
               </div>
               <div class="marg-party-field marg-pf-mobile">
                 <label class="marg-pf-lbl" for="cust-mobile">Mobile</label>
-                <input type="tel" id="cust-mobile" class="marg-erp-input"
+                <input type="tel" id="cust-mobile" class="marg-erp-input" autocomplete="off"
                   placeholder="10-digit mobile" maxlength="10"
-                  value="${MedHub.state.customer.mobile || ""}" />
+                  value="${escAttr(MedHub.state.customer.mobile || "")}" />
               </div>
               <div class="marg-party-field marg-pf-date">
                 <label class="marg-pf-lbl">Date</label>
@@ -69,15 +74,15 @@ MedHub.billing = {
             <div class="marg-party-row">
               <div class="marg-party-field marg-pf-addr">
                 <label class="marg-pf-lbl" for="cust-address">Address</label>
-                <input type="text" id="cust-address" class="marg-erp-input"
+                <input type="text" id="cust-address" class="marg-erp-input" autocomplete="off"
                   placeholder="Address / Town / Village"
-                  value="${MedHub.state.customer.address || ""}" />
+                  value="${escAttr(MedHub.state.customer.address || "")}" />
               </div>
               <div class="marg-party-field marg-pf-doc">
                 <label class="marg-pf-lbl" for="doc-name">Doctor</label>
-                <input type="text" id="doc-name" class="marg-erp-input"
+                <input type="text" id="doc-name" class="marg-erp-input" autocomplete="off"
                   placeholder="Enter the doctor name"
-                  value="${MedHub.state.doctor.name || ""}" />
+                  value="${escAttr(MedHub.state.doctor.name || "")}" />
               </div>
               <div class="marg-party-field marg-pf-meta">
                 <label class="marg-pf-lbl">Items</label>
@@ -369,10 +374,24 @@ MedHub.billing = {
     const custAddress = container.querySelector("#cust-address");
     const docName = container.querySelector("#doc-name");
 
-    custName?.addEventListener("input", (e) => { MedHub.state.customer.name = e.target.value; });
-    custMobile?.addEventListener("input", (e) => { MedHub.state.customer.mobile = e.target.value; });
-    custAddress?.addEventListener("input", (e) => { MedHub.state.customer.address = e.target.value; });
-    docName?.addEventListener("input", (e) => { MedHub.state.doctor.name = e.target.value; });
+    if (custName) custName.value = MedHub.state.customer.name || "";
+    if (custMobile) custMobile.value = MedHub.state.customer.mobile || "";
+    if (custAddress) custAddress.value = MedHub.state.customer.address || "";
+    if (docName) docName.value = MedHub.state.doctor.name || "";
+
+    const syncCustName = (e) => { MedHub.state.customer.name = e.target.value; };
+    const syncCustMobile = (e) => { MedHub.state.customer.mobile = e.target.value; };
+    const syncCustAddress = (e) => { MedHub.state.customer.address = e.target.value; };
+    const syncDocName = (e) => { MedHub.state.doctor.name = e.target.value; };
+
+    custName?.addEventListener("input", syncCustName);
+    custName?.addEventListener("change", syncCustName);
+    custMobile?.addEventListener("input", syncCustMobile);
+    custMobile?.addEventListener("change", syncCustMobile);
+    custAddress?.addEventListener("input", syncCustAddress);
+    custAddress?.addEventListener("change", syncCustAddress);
+    docName?.addEventListener("input", syncDocName);
+    docName?.addEventListener("change", syncDocName);
 
     // MARG ERP 9+ ENTRY INPUTS
     const prodInput = container.querySelector("#marg-prod-name");
@@ -1038,9 +1057,16 @@ MedHub.billing = {
     };
     window.addEventListener("keydown", this._f9Handler);
 
-    // Focus Patient/Customer Name on initial render for zero-mouse Marg ERP entry
+    // In Edit Mode focus medicine entry so the pre-loaded Patient/Customer Name is not selected & overwritten
     setTimeout(() => {
-      focusAndSelect(custName);
+      const isEditActive = Boolean(MedHub.state.editingBill);
+      if (isEditActive && prodInput) {
+        prodInput.focus();
+      } else if (custName && !String(custName.value || "").trim()) {
+        focusAndSelect(custName);
+      } else if (prodInput) {
+        prodInput.focus();
+      }
     }, 40);
   },
 
@@ -1156,15 +1182,16 @@ MedHub.billing = {
       ? "CREDIT"
       : (["CASH", "UPI", "CARD"].includes(normMode) ? normMode : "CASH");
 
+    const resolvedCustName = String(bill.customer_name || bill.customers?.name || "").trim();
     MedHub.state.editingBill = {
       id: bill.id || bill.bill_no,
       bill_no: bill.bill_no,
       original: bill
     };
     MedHub.state.customer = {
-      name: bill.customer_name && bill.customer_name !== "Walk-in Customer" ? bill.customer_name : "",
-      mobile: bill.customer_mobile || "",
-      address: bill.patient_address || ""
+      name: resolvedCustName && resolvedCustName.toLowerCase() !== "walk-in customer" ? resolvedCustName : "",
+      mobile: String(bill.customer_mobile || bill.customers?.mobile || "").trim(),
+      address: String(bill.patient_address || bill.customers?.address || "").trim()
     };
     MedHub.state.doctor = {
       name: bill.doctor_name || "",
@@ -1245,6 +1272,15 @@ MedHub.billing = {
       return;
     }
 
+    const domCustName = document.getElementById("cust-name");
+    const domCustMobile = document.getElementById("cust-mobile");
+    const domCustAddress = document.getElementById("cust-address");
+    const domDocName = document.getElementById("doc-name");
+    if (domCustName) MedHub.state.customer.name = domCustName.value;
+    if (domCustMobile) MedHub.state.customer.mobile = domCustMobile.value;
+    if (domCustAddress) MedHub.state.customer.address = domCustAddress.value;
+    if (domDocName) MedHub.state.doctor.name = domDocName.value;
+
     const editingBill = MedHub.state.editingBill || null;
     const subtotal = this.calculateSubtotal();
     const discountAmt = this.calculateDiscountAmount();
@@ -1254,13 +1290,14 @@ MedHub.billing = {
     const grandTotal = this.calculateGrandTotal();
     const { paidAmount } = this.calculatePaymentBreakdown(grandTotal);
 
+    const resolvedCustomerName = String(MedHub.state.customer.name || "").trim() || "Walk-in Customer";
     const itemsSnapshot = MedHub.state.cart.map(it => ({ ...it }));
     const billPayload = {
-      customer_name: MedHub.state.customer.name || "Walk-in Customer",
-      customer_mobile: MedHub.state.customer.mobile || "",
-      patient_address: MedHub.state.customer.address || "",
-      doctor_name: MedHub.state.doctor.name || "",
-      doctor_hospital: MedHub.state.doctor.hospital || "",
+      customer_name: resolvedCustomerName,
+      customer_mobile: String(MedHub.state.customer.mobile || "").trim(),
+      patient_address: String(MedHub.state.customer.address || "").trim(),
+      doctor_name: String(MedHub.state.doctor.name || "").trim(),
+      doctor_hospital: String(MedHub.state.doctor.hospital || "").trim(),
       notes: MedHub.state.notes || "",
       subtotal: subtotal,
       discount: discountAmt,

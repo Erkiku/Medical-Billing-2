@@ -3171,6 +3171,16 @@ MedHub.api = {
     const payMode = (billData.payment_mode || "CASH").toUpperCase();
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const items = Array.isArray(billData.items) ? billData.items : [];
+    const safeCustName = String(billData.customer_name || "").trim() || "Walk-in Customer";
+    const billMetaJson = JSON.stringify({
+      __medhub_bill_meta: true,
+      customer_name: safeCustName,
+      customer_mobile: billData.customer_mobile || "",
+      patient_address: billData.patient_address || "",
+      payment_mode: payMode,
+      user_notes: billData.notes || "",
+      items
+    });
 
     let updatedCloudBill = null;
 
@@ -3178,7 +3188,7 @@ MedHub.api = {
       try {
         // 1. Attempt transactional RPC update_bill first
         const rpcPayload = {
-          customer_name: billData.customer_name || "Walk-in Customer",
+          customer_name: safeCustName,
           customer_mobile: billData.customer_mobile || "",
           patient_address: billData.patient_address || "",
           doctor_name: billData.doctor_name || "",
@@ -3216,9 +3226,15 @@ MedHub.api = {
         });
 
         if (!rpcErr && rpcData) {
+          const unpackedRpc = this._unpackBillMeta(rpcData);
           updatedCloudBill = {
-            ...rpcData,
-            items: (rpcData.items && rpcData.items.length) ? rpcData.items : items
+            ...unpackedRpc,
+            customer_name: (unpackedRpc.customer_name && unpackedRpc.customer_name !== "Walk-in Customer")
+              ? unpackedRpc.customer_name
+              : safeCustName,
+            customer_mobile: unpackedRpc.customer_mobile || billData.customer_mobile || "",
+            patient_address: unpackedRpc.patient_address || billData.patient_address || "",
+            items: (unpackedRpc.items && unpackedRpc.items.length) ? unpackedRpc.items : items
           };
         } else {
           // 2. Graceful REST fallback if RPC migration hasn't been applied yet
@@ -3247,7 +3263,7 @@ MedHub.api = {
 
           await MedHub.supabaseClient.from("bill_items").delete().eq("bill_id", billIdOrNo);
 
-          const customerId = await this._upsertCustomerForBill(billData);
+          const customerId = await this._upsertCustomerForBill({ ...billData, customer_name: safeCustName });
           const baseUpd = {
             doctor_name: billData.doctor_name || "",
             doctor_hospital: billData.doctor_hospital || "",
@@ -3256,13 +3272,14 @@ MedHub.api = {
             discount,
             gst_amount: gstAmount,
             grand_total: grandTotal,
-            notes: billData.notes || ""
+            notes: billMetaJson
           };
           if (customerId) baseUpd.customer_id = customerId;
 
           const extUpd = {
             ...baseUpd,
-            customer_name: billData.customer_name || "Walk-in Customer",
+            notes: billData.notes || "",
+            customer_name: safeCustName,
             customer_mobile: billData.customer_mobile || "",
             payment_mode: payMode
           };
@@ -3327,13 +3344,16 @@ MedHub.api = {
             .maybeSingle();
 
           if (freshBill) {
+            const unpackedFresh = this._unpackBillMeta(freshBill);
             updatedCloudBill = {
-              ...freshBill,
-              customer_name: freshBill.customer_name || billData.customer_name || freshBill.customers?.name || "Walk-in Customer",
-              customer_mobile: freshBill.customer_mobile || billData.customer_mobile || freshBill.customers?.mobile || "",
-              patient_address: freshBill.patient_address || billData.patient_address || freshBill.customers?.address || "",
-              payment_mode: freshBill.payment_mode || payMode,
-              items: (freshBill.bill_items && freshBill.bill_items.length) ? freshBill.bill_items : items
+              ...unpackedFresh,
+              customer_name: (unpackedFresh.customer_name && unpackedFresh.customer_name !== "Walk-in Customer")
+                ? unpackedFresh.customer_name
+                : safeCustName,
+              customer_mobile: unpackedFresh.customer_mobile || billData.customer_mobile || "",
+              patient_address: unpackedFresh.patient_address || billData.patient_address || "",
+              payment_mode: unpackedFresh.payment_mode || payMode,
+              items: (unpackedFresh.items && unpackedFresh.items.length) ? unpackedFresh.items : items
             };
           }
         }
