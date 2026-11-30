@@ -2145,6 +2145,7 @@ MedHub.api = {
 
       cloudList.forEach(addUnique);
       baseList.forEach(addUnique);
+      (MedHub.state.drugSchedules || []).forEach(addUnique);
       (this._getLocalMedicines() || []).forEach(m => {
         if (m.drug_schedule) addUnique(m.drug_schedule);
       });
@@ -2897,24 +2898,41 @@ MedHub.api = {
     } catch (e) {}
   },
 
+  _packNotesWithDocPhone(notes, docPhone) {
+    const clean = String(notes || "").replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "").trim();
+    const phone = String(docPhone || "").trim();
+    if (!phone) return clean;
+    const tag = `<!--medhub_docp:${phone.replace(/[^0-9+ -]/g, "")}-->`;
+    return clean ? `${clean}\n${tag}` : tag;
+  },
+
   _unpackBillMeta(b) {
     let meta = null;
-    if (typeof b?.notes === "string" && b.notes.trim().startsWith("{")) {
-      try {
-        const parsed = JSON.parse(b.notes);
-        if (parsed && parsed.__medhub_bill_meta) meta = parsed;
-      } catch (e) {}
+    let docPhoneFromNotes = "";
+    if (typeof b?.notes === "string") {
+      const mDoc = b.notes.match(/<!--medhub_docp:([^>-]+)-->/i);
+      if (mDoc && mDoc[1]) docPhoneFromNotes = String(mDoc[1]).trim();
+      if (b.notes.trim().startsWith("{")) {
+        try {
+          const parsed = JSON.parse(b.notes);
+          if (parsed && parsed.__medhub_bill_meta) meta = parsed;
+        } catch (e) {}
+      }
     }
     const baseItems = (Array.isArray(b.items) && b.items.length)
       ? b.items
       : (Array.isArray(b.bill_items) && b.bill_items.length ? b.bill_items : (meta?.items || []));
+    const cleanedNotes = (meta ? (meta.user_notes || "") : (b.notes || ""))
+      .replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "")
+      .trim();
     return {
       ...b,
       customer_name: b.customer_name || b.customers?.name || meta?.customer_name || "Walk-in Customer",
       customer_mobile: b.customer_mobile || b.customers?.mobile || meta?.customer_mobile || "",
       patient_address: b.patient_address || b.customers?.address || meta?.patient_address || "",
+      doctor_phone: b.doctor_phone || b.doctor_mobile || meta?.doctor_phone || docPhoneFromNotes || "",
       payment_mode: b.payment_mode || meta?.payment_mode || "CASH",
-      notes: meta ? (meta.user_notes || "") : (b.notes || ""),
+      notes: cleanedNotes,
       items: baseItems
     };
   },
@@ -3008,6 +3026,7 @@ MedHub.api = {
       customer_name: billData.customer_name || "Walk-in Customer",
       customer_mobile: billData.customer_mobile || "",
       patient_address: billData.patient_address || "",
+      doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
       user_notes: billData.notes || "",
       items: billData.items || []
@@ -3035,7 +3054,7 @@ MedHub.api = {
           customer_name: billData.customer_name || "Walk-in Customer",
           customer_mobile: billData.customer_mobile || "",
           payment_mode: payMode,
-          notes: billData.notes || ""
+          notes: this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone)
         };
         if (storeId) extendedBillPayload.store_id = storeId;
 
@@ -3167,6 +3186,7 @@ MedHub.api = {
       customer_mobile: billData.customer_mobile || "",
       patient_address: billData.patient_address || "",
       doctor_name: billData.doctor_name || "",
+      doctor_phone: String(billData.doctor_phone || "").trim(),
       doctor_hospital: billData.doctor_hospital || "",
       subtotal: Number(billData.subtotal) || 0,
       discount: Number(billData.discount) || 0,
@@ -3220,6 +3240,7 @@ MedHub.api = {
       customer_name: safeCustName,
       customer_mobile: billData.customer_mobile || "",
       patient_address: billData.patient_address || "",
+      doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
       user_notes: billData.notes || "",
       items
@@ -3230,6 +3251,7 @@ MedHub.api = {
     if (MedHub.supabaseClient && this._isUuid(String(billIdOrNo))) {
       try {
         // 1. Attempt transactional RPC update_bill first
+        const packedNotes = this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone);
         const rpcPayload = {
           customer_name: safeCustName,
           customer_mobile: billData.customer_mobile || "",
@@ -3243,7 +3265,7 @@ MedHub.api = {
           grand_total: grandTotal,
           paid_amount: paidAmount,
           payment_mode: payMode,
-          notes: billData.notes || "",
+          notes: packedNotes,
           items: items.map(it => ({
             medicine_id: it.medicine_id || null,
             batch_id: it.batch_id || null,
@@ -3321,7 +3343,7 @@ MedHub.api = {
 
           const extUpd = {
             ...baseUpd,
-            notes: billData.notes || "",
+            notes: this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone),
             customer_name: safeCustName,
             customer_mobile: billData.customer_mobile || "",
             payment_mode: payMode
@@ -3439,6 +3461,7 @@ MedHub.api = {
       customer_mobile: billData.customer_mobile || "",
       patient_address: billData.patient_address || "",
       doctor_name: billData.doctor_name || "",
+      doctor_phone: String(billData.doctor_phone || "").trim(),
       doctor_hospital: billData.doctor_hospital || "",
       subtotal,
       discount,

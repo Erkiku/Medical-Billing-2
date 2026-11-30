@@ -14,17 +14,20 @@ MedHub.reports = {
     const cgst = totalGst / 2;
     const sgst = totalGst / 2;
 
-    // Filter Schedule H / H1 items across bills
+    // Filter Schedule H / H1 / G / NRx items across bills
     const scheduleHItems = [];
     bills.forEach(b => {
       (b.items || []).forEach(it => {
-        if (it.drug_schedule && it.drug_schedule.includes("H")) {
+        const isRegulated = (it.drug_schedule && it.drug_schedule.includes("H")) ||
+          (MedHub.requiresDoctorForSchedule && MedHub.requiresDoctorForSchedule(it.drug_schedule));
+        if (isRegulated) {
           scheduleHItems.push({
             bill_no: b.bill_no,
             date: b.bill_date,
             customer_name: b.customer_name,
             patient_address: b.patient_address,
             doctor_name: b.doctor_name,
+            doctor_phone: b.doctor_phone || "",
             medicine_name: it.medicine_name || it.name,
             salt: it.salt_composition || "",
             batch_no: it.batch_no,

@@ -79,16 +79,23 @@ MedHub.billing = {
                   value="${escAttr(MedHub.state.customer.address || "")}" />
               </div>
               <div class="marg-party-field marg-pf-doc">
-                <label class="marg-pf-lbl" for="doc-name">Doctor</label>
+                <label class="marg-pf-lbl" for="doc-name">Doctor <span class="req" id="doc-name-req" style="display:none;">*</span></label>
                 <input type="text" id="doc-name" class="marg-erp-input" autocomplete="off"
                   placeholder="Enter the doctor name"
                   value="${escAttr(MedHub.state.doctor.name || "")}" />
+              </div>
+              <div class="marg-party-field marg-pf-doc-phone">
+                <label class="marg-pf-lbl" for="doc-mobile">Dr. Phone <span class="req" id="doc-mobile-req" style="display:none;">*</span></label>
+                <input type="tel" id="doc-mobile" class="marg-erp-input" autocomplete="off"
+                  placeholder="10-digit Dr. mobile" maxlength="10"
+                  value="${escAttr(MedHub.state.doctor.phone || "")}" />
               </div>
               <div class="marg-party-field marg-pf-meta">
                 <label class="marg-pf-lbl">Items</label>
                 <div class="marg-pf-static"><span id="cart-count">${MedHub.state.cart.length}</span> Added</div>
               </div>
             </div>
+            <div id="doc-mandatory-banner" class="marg-doc-compliance-banner" style="display:none;"></div>
           </div>
 
           <!-- UNIFIED MARG ERP SPREADSHEET ENTRY + LEDGER TABLE -->
@@ -378,16 +385,27 @@ MedHub.billing = {
     const custMobile = container.querySelector("#cust-mobile");
     const custAddress = container.querySelector("#cust-address");
     const docName = container.querySelector("#doc-name");
+    const docMobile = container.querySelector("#doc-mobile");
 
     if (custName) custName.value = MedHub.state.customer.name || "";
     if (custMobile) custMobile.value = MedHub.state.customer.mobile || "";
     if (custAddress) custAddress.value = MedHub.state.customer.address || "";
     if (docName) docName.value = MedHub.state.doctor.name || "";
+    if (docMobile) docMobile.value = MedHub.state.doctor.phone || "";
 
     const syncCustName = (e) => { MedHub.state.customer.name = e.target.value; };
     const syncCustMobile = (e) => { MedHub.state.customer.mobile = e.target.value; };
     const syncCustAddress = (e) => { MedHub.state.customer.address = e.target.value; };
-    const syncDocName = (e) => { MedHub.state.doctor.name = e.target.value; };
+    const syncDocName = (e) => {
+      MedHub.state.doctor.name = e.target.value;
+      docName?.classList?.remove("marg-input-error");
+      self.updateDoctorComplianceUI();
+    };
+    const syncDocMobile = (e) => {
+      MedHub.state.doctor.phone = e.target.value;
+      docMobile?.classList?.remove("marg-input-error");
+      self.updateDoctorComplianceUI();
+    };
 
     custName?.addEventListener("input", syncCustName);
     custName?.addEventListener("change", syncCustName);
@@ -397,6 +415,8 @@ MedHub.billing = {
     custAddress?.addEventListener("change", syncCustAddress);
     docName?.addEventListener("input", syncDocName);
     docName?.addEventListener("change", syncDocName);
+    docMobile?.addEventListener("input", syncDocMobile);
+    docMobile?.addEventListener("change", syncDocMobile);
 
     // MARG ERP 9+ ENTRY INPUTS
     const prodInput = container.querySelector("#marg-prod-name");
@@ -429,6 +449,7 @@ MedHub.billing = {
       custMobile,
       custAddress,
       docName,
+      docMobile,
       prodInput,
       packInput,
       batchInput,
@@ -462,6 +483,9 @@ MedHub.billing = {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(docName); }
     });
     docName?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(docMobile || prodInput); }
+    });
+    docMobile?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(prodInput); }
     });
 
@@ -876,11 +900,15 @@ MedHub.billing = {
       const exp = expInput?.value?.trim() || "11/28";
       const net = Math.max(0, Number((q * r * (1 - disPct / 100)).toFixed(2)));
 
-      const medId = currentSelectedMed ? currentSelectedMed.id : ("m-" + Date.now());
-      const batchId = currentSelectedMed?.chosenBatch?.id || null;
-      const maxStock = currentSelectedMed?.available_qty || 999;
-      const sch = currentSelectedMed?.drug_schedule || "General";
-      const comp = currentSelectedMed?.salt_composition || "";
+      const medMatch = !currentSelectedMed
+        ? (MedHub.state.medicines || []).find(m => m.name && m.name.toLowerCase() === prodName.toLowerCase())
+        : null;
+      const resolvedMed = currentSelectedMed || medMatch;
+      const medId = resolvedMed ? resolvedMed.id : ("m-" + Date.now());
+      const batchId = resolvedMed?.chosenBatch?.id || null;
+      const maxStock = resolvedMed?.available_qty || 999;
+      const sch = resolvedMed?.drug_schedule || "General";
+      const comp = resolvedMed?.salt_composition || "";
 
       const existing = MedHub.state.cart.find(it => it.medicine_id === medId && it.batch_no === batch);
       if (existing) {
@@ -918,8 +946,13 @@ MedHub.billing = {
         self.inspectedItem = added;
       }
 
-      if (sch && sch.includes("H")) {
-        MedHub.toast(`Notice: ${prodName} is Schedule H. Prescribing doctor recorded.`, "info");
+      const isMandatoryDocSch = MedHub.requiresDoctorForSchedule
+        ? MedHub.requiresDoctorForSchedule(sch)
+        : (/\bH1\b|\bNRX\b|SCHEDULE[\s\-]*G\b/i.test(String(sch || "")));
+      if (isMandatoryDocSch) {
+        MedHub.toast(`⚠️ ${prodName} (${sch}) ke liye Doctor Name aur 10-digit Doctor Phone fill karna zaroori hai!`, "warning");
+      } else if (sch && sch.includes("H")) {
+        MedHub.toast(`Notice: ${prodName} is ${sch}. Prescribing doctor recorded.`, "info");
       }
 
       self.updateCartUI();
@@ -1063,6 +1096,8 @@ MedHub.billing = {
     };
     window.addEventListener("keydown", this._f9Handler);
 
+    self.updateDoctorComplianceUI();
+
     // In Edit Mode focus medicine entry so the pre-loaded Patient/Customer Name is not selected & overwritten
     setTimeout(() => {
       const isEditActive = Boolean(MedHub.state.editingBill);
@@ -1110,11 +1145,60 @@ MedHub.billing = {
       });
     }
 
-    if (med.drug_schedule && med.drug_schedule.includes("H")) {
+    const isMandatoryDocSch = MedHub.requiresDoctorForSchedule
+      ? MedHub.requiresDoctorForSchedule(med.drug_schedule)
+      : (/\bH1\b|\bNRX\b|SCHEDULE[\s\-]*G\b/i.test(String(med.drug_schedule || "")));
+    if (isMandatoryDocSch) {
+      MedHub.toast(`⚠️ ${med.name} (${med.drug_schedule}) ke liye Doctor Name aur 10-digit Doctor Phone fill karna zaroori hai!`, "warning");
+    } else if (med.drug_schedule && med.drug_schedule.includes("H")) {
       MedHub.toast(`Notice: ${med.name} is a ${med.drug_schedule} medicine. Prescribing doctor recorded.`, "info");
     }
 
     this.updateCartUI();
+  },
+
+  getControlledDoctorRequiredItems(cartItems = MedHub.state.cart) {
+    const checker = MedHub.requiresDoctorForSchedule
+      ? (s) => MedHub.requiresDoctorForSchedule(s)
+      : (s) => /\bH1\b|\bSCHEDULE[\s\-]*H1\b|\bSCHEDULE[\s\-]*G\b|^G$|\bNRX\b|NARCOTIC/i.test(String(s || "").trim());
+    return (cartItems || []).filter(it => {
+      let sch = it.drug_schedule || "";
+      if (!sch || sch === "General" || sch === "General (OTC / Non-Rx)") {
+        const medCatalog = (MedHub.state.medicines || []).find(
+          m => (it.medicine_id && String(m.id) === String(it.medicine_id)) ||
+               (m.name && it.name && m.name.toLowerCase() === it.name.toLowerCase())
+        );
+        if (medCatalog && medCatalog.drug_schedule) sch = medCatalog.drug_schedule;
+      }
+      return checker(sch);
+    });
+  },
+
+  updateDoctorComplianceUI() {
+    const controlledItems = this.getControlledDoctorRequiredItems();
+    const isRequired = controlledItems.length > 0;
+    const reqName = document.getElementById("doc-name-req");
+    const reqPhone = document.getElementById("doc-mobile-req");
+    const banner = document.getElementById("doc-mandatory-banner");
+    const docNameEl = document.getElementById("doc-name");
+    const docMobileEl = document.getElementById("doc-mobile");
+
+    if (reqName) reqName.style.display = isRequired ? "inline" : "none";
+    if (reqPhone) reqPhone.style.display = isRequired ? "inline" : "none";
+    if (!isRequired) {
+      docNameEl?.classList?.remove("marg-input-error");
+      docMobileEl?.classList?.remove("marg-input-error");
+    }
+    if (banner) {
+      if (isRequired) {
+        const schedules = Array.from(new Set(controlledItems.map(it => it.drug_schedule).filter(Boolean))).join(", ");
+        banner.style.display = "flex";
+        banner.innerHTML = `<span>⚠️ <strong>Mandatory Compliance (${schedules}):</strong> Billing ke liye <strong>Doctor Name</strong> aur <strong>10-digit Doctor Phone Number</strong> bharna zaroori hai.</span>`;
+      } else {
+        banner.style.display = "none";
+        banner.innerHTML = "";
+      }
+    }
   },
 
   updateCartUI() {
@@ -1137,6 +1221,7 @@ MedHub.billing = {
     if (printBtn) printBtn.disabled = MedHub.state.cart.length === 0;
     if (saveOnlyBtn) saveOnlyBtn.disabled = MedHub.state.cart.length === 0;
 
+    this.updateDoctorComplianceUI();
     this.updateTotals();
   },
 
@@ -1208,6 +1293,7 @@ MedHub.billing = {
     };
     MedHub.state.doctor = {
       name: bill.doctor_name || "",
+      phone: String(bill.doctor_phone || bill.doctor_mobile || "").trim(),
       hospital: bill.doctor_hospital || ""
     };
     MedHub.state.paymentMode = mappedMode;
@@ -1262,7 +1348,7 @@ MedHub.billing = {
     MedHub.state.editingBill = null;
     MedHub.state.cart = [];
     MedHub.state.customer = { name: "", mobile: "", address: "" };
-    MedHub.state.doctor = { name: "", hospital: "" };
+    MedHub.state.doctor = { name: "", phone: "", hospital: "" };
     MedHub.state.discount = 0;
     MedHub.state.discountType = "AMOUNT";
     MedHub.state.amountReceived = "";
@@ -1290,10 +1376,37 @@ MedHub.billing = {
     const domCustMobile = document.getElementById("cust-mobile");
     const domCustAddress = document.getElementById("cust-address");
     const domDocName = document.getElementById("doc-name");
+    const domDocMobile = document.getElementById("doc-mobile");
     if (domCustName) MedHub.state.customer.name = domCustName.value;
     if (domCustMobile) MedHub.state.customer.mobile = domCustMobile.value;
     if (domCustAddress) MedHub.state.customer.address = domCustAddress.value;
     if (domDocName) MedHub.state.doctor.name = domDocName.value;
+    if (domDocMobile) MedHub.state.doctor.phone = domDocMobile.value;
+
+    const cleanDocName = String(MedHub.state.doctor.name || "").trim();
+    const rawDocPhone = String(MedHub.state.doctor.phone || "").trim();
+    const cleanDocPhone = rawDocPhone.replace(/\D/g, "");
+
+    const controlledItems = this.getControlledDoctorRequiredItems(MedHub.state.cart);
+    if (controlledItems.length > 0) {
+      const schNames = Array.from(new Set(controlledItems.map(it => it.drug_schedule).filter(Boolean))).join(", ");
+      if (!cleanDocName) {
+        if (domDocName) {
+          domDocName.classList?.add("marg-input-error");
+          domDocName.focus?.();
+        }
+        MedHub.toast(`${schNames} medicine ke liye Doctor Name fill karna zaroori hai!`, "error");
+        return;
+      }
+      if (!/^[0-9]{10}$/.test(cleanDocPhone)) {
+        if (domDocMobile) {
+          domDocMobile.classList?.add("marg-input-error");
+          domDocMobile.focus?.();
+        }
+        MedHub.toast(`${schNames} medicine ke liye valid 10-digit Doctor Phone Number fill karna zaroori hai!`, "error");
+        return;
+      }
+    }
 
     const editingBill = MedHub.state.editingBill || null;
     const subtotal = this.calculateSubtotal();
@@ -1310,7 +1423,8 @@ MedHub.billing = {
       customer_name: resolvedCustomerName,
       customer_mobile: String(MedHub.state.customer.mobile || "").trim(),
       patient_address: String(MedHub.state.customer.address || "").trim(),
-      doctor_name: String(MedHub.state.doctor.name || "").trim(),
+      doctor_name: cleanDocName,
+      doctor_phone: cleanDocPhone || rawDocPhone,
       doctor_hospital: String(MedHub.state.doctor.hospital || "").trim(),
       notes: MedHub.state.notes || "",
       subtotal: subtotal,
@@ -1326,6 +1440,7 @@ MedHub.billing = {
       c: billPayload.customer_name,
       m: billPayload.customer_mobile,
       d: billPayload.doctor_name,
+      dp: billPayload.doctor_phone,
       t: Number(billPayload.grand_total).toFixed(2),
       p: Number(billPayload.paid_amount).toFixed(2),
       i: itemsSnapshot.map(it => [it.medicine_id, it.batch_no, it.quantity, it.free_qty || 0, it.line_total])
@@ -1367,7 +1482,7 @@ MedHub.billing = {
         MedHub.state.editingBill = null;
         MedHub.state.cart = [];
         MedHub.state.customer = { name: "", mobile: "", address: "" };
-        MedHub.state.doctor = { name: "", hospital: "" };
+        MedHub.state.doctor = { name: "", phone: "", hospital: "" };
         MedHub.state.discount = 0;
         MedHub.state.discountType = "AMOUNT";
         MedHub.state.amountReceived = "";
@@ -1529,7 +1644,7 @@ MedHub.billing = {
                 <div class="classic-meta-grid">
                   <div>
                     <p><strong>Patient Name :</strong> ${(bill.customer_name || "Walk-in Customer").toUpperCase()}</p>
-                    <p><strong>Doctor Name :</strong> ${(bill.doctor_name || "Self").toUpperCase()}</p>
+                    <p><strong>Doctor Name :</strong> ${(bill.doctor_name || "Self").toUpperCase()}${bill.doctor_phone ? ` (Ph: ${bill.doctor_phone})` : ""}</p>
                   </div>
                   <div class="classic-meta-right">
                     <p><strong>Invoice No :</strong> A01${String(bill.bill_no).padStart(4, "0")}</p>
@@ -1655,7 +1770,7 @@ MedHub.billing = {
                   <div style="margin-top:4px;">
                     <strong>Patient:</strong> ${bill.customer_name || "Walk-in Customer"} ${bill.customer_mobile ? `(${bill.customer_mobile})` : ""}
                   </div>
-                  <div><strong>Doctor:</strong> ${bill.doctor_name || "Self / Registered Practitioner"}</div>
+                  <div><strong>Doctor:</strong> ${bill.doctor_name || "Self / Registered Practitioner"}${bill.doctor_phone ? ` (${bill.doctor_phone})` : ""}</div>
                   <div><strong>Payment Mode:</strong> ${bill.payment_mode || "CASH"} (<span class="badge-status ${isPaid ? 'status-paid' : 'status-low'}">${isPaid ? 'PAID' : 'DUE'}</span>)</div>
                 </div>
 

@@ -379,7 +379,7 @@ MedHub.state = {
   editingBill: null,
   cart: [],
   customer: { name: "", mobile: "", address: "" },
-  doctor: { name: "", hospital: "" },
+  doctor: { name: "", phone: "", hospital: "" },
   paymentMode: "CASH",
   amountReceived: "",
   discount: 0,
@@ -425,9 +425,21 @@ MedHub.state = {
     { id: "ds5", name: "Schedule C1" },
     { id: "ds6", name: "Schedule G" },
     { id: "ds7", name: "Schedule K" },
-    { id: "ds8", name: "Schedule X" }
+    { id: "ds8", name: "Schedule X" },
+    { id: "ds9", name: "NRx (Narcotic / Psychotropic)" }
   ],
   isLiveSupabase: false
+};
+
+MedHub.requiresDoctorForSchedule = function (scheduleStr) {
+  const s = String(scheduleStr || "").trim().toUpperCase();
+  if (!s) return false;
+  return /\bH1\b/.test(s) ||
+    /\bSCHEDULE[\s\-]*H1\b/.test(s) ||
+    /\bSCHEDULE[\s\-]*G\b/.test(s) ||
+    /^G$/.test(s) ||
+    /\bNRX\b/.test(s) ||
+    /NARCOTIC/.test(s);
 };
 
 // Cleanly resolves the active store without overwriting explicitly empty optional fields with dummy defaults
@@ -538,7 +550,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261130b" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261130c" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -900,7 +912,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261130b";
+    return "images/sagar-print-logo.png?v=20261130c";
   }
   return "";
 };
