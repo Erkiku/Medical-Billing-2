@@ -151,6 +151,41 @@ MedHub.settings = {
               </div>
             </div>
 
+            <!-- STORE PRINT BILL LOGO UPLOAD SECTION -->
+            <div style="margin-top: 14px; padding: 16px; background: var(--cream-hover); border: 1.5px solid var(--cream-border); border-radius: var(--radius-md);">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
+                <div>
+                  <h4 style="font-size: 14px; font-weight: 800; color: var(--black-deep); display: flex; align-items: center; gap: 6px;">
+                    Store Print Logo (Printed Bill Header Left Side)
+                  </h4>
+                  <p style="font-size: 12px; color: var(--black-soft); margin-top: 4px;">Ye logo sirf Printed Bill ke header me left side par dikhega. Har store apna khud ka logo yahan upload/change kar sakta hai.</p>
+                </div>
+                <span id="print-logo-preview-badge" class="badge-status ${MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s) ? 'status-paid' : 'status-low'}">
+                  ${(s.custom_logo_image && s.custom_logo_image !== '__NONE__') ? 'Custom Logo Set' : ((MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s)) ? 'Default Store Logo' : 'No Logo Set')}
+                </span>
+              </div>
+
+              <div style="display: flex; gap: 20px; align-items: center; margin-top: 14px; flex-wrap: wrap;">
+                <div style="background: #ffffff; padding: 8px; border-radius: 50%; border: 1px solid var(--cream-border); width: 88px; height: 88px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;">
+                  <img id="print-logo-preview-img" src="${(MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s)) || ""}" alt="Store Print Logo" style="width: 100%; height: 100%; object-fit: contain; display: ${(MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s)) ? 'block' : 'none'};" />
+                  <span id="print-logo-empty-text" style="font-size: 11px; color: var(--black-soft); text-align: center; display: ${(MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s)) ? 'none' : 'block'};">No Logo</span>
+                </div>
+
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                  <label for="st-logo-upload" class="btn-outline-sm" style="cursor: pointer; padding: 7px 14px; background: #ffffff;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    Upload Store Logo
+                  </label>
+                  <input type="file" id="st-logo-upload" accept="image/*" style="display: none;" />
+
+                  <button type="button" class="btn-text-danger" id="btn-remove-print-logo" style="display: ${(MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s)) ? 'inline-flex' : 'none'};">
+                    ${MedHub.icons.close} Remove Logo
+                  </button>
+                  <input type="hidden" id="st-custom-logo-base64" value="${s.custom_logo_image || ""}" />
+                </div>
+              </div>
+            </div>
+
             <div class="form-row-1" style="margin-top: 14px;">
               <div class="form-group">
                 <label class="form-label">Invoice Terms & Conditions (Prints on bottom of A4 Invoice)</label>
@@ -190,6 +225,7 @@ MedHub.settings = {
       const upi = document.getElementById("st-upi").value.trim();
       const payee = document.getElementById("st-payee") ? document.getElementById("st-payee").value.trim() : storeName;
       const customQr = document.getElementById("st-custom-qr-base64") ? document.getElementById("st-custom-qr-base64").value.trim() : "";
+      const customLogo = document.getElementById("st-custom-logo-base64") ? document.getElementById("st-custom-logo-base64").value.trim() : "";
       const terms = document.getElementById("st-terms").value.trim();
 
       const payload = {
@@ -209,6 +245,7 @@ MedHub.settings = {
         upi_id: upi,
         payee_name: payee,
         custom_qr_image: customQr,
+        custom_logo_image: customLogo,
         bill_terms: terms,
         bill_footer: terms
       };
@@ -307,6 +344,80 @@ MedHub.settings = {
           qrPreviewImg.src = MedHub.getUpiQrSrc({ ...s, upi_id: upiVal, custom_qr_image: "" }, null, null, 130);
         }
       }
+    });
+
+    // Store Print Logo Upload & Remove Handlers (resizes cleanly for crisp A5 receipt print & cloud sync)
+    const logoUploadInput = container.querySelector("#st-logo-upload");
+    const logoPreviewImg = container.querySelector("#print-logo-preview-img");
+    const logoEmptyText = container.querySelector("#print-logo-empty-text");
+    const logoHiddenInput = container.querySelector("#st-custom-logo-base64");
+    const logoBadge = container.querySelector("#print-logo-preview-badge");
+    const btnRemoveLogo = container.querySelector("#btn-remove-print-logo");
+
+    const applyLogoPreviewState = (srcUrl, labelText, badgeClass) => {
+      if (logoPreviewImg) {
+        logoPreviewImg.src = srcUrl || "";
+        logoPreviewImg.style.display = srcUrl ? "block" : "none";
+      }
+      if (logoEmptyText) {
+        logoEmptyText.style.display = srcUrl ? "none" : "block";
+      }
+      if (logoBadge) {
+        logoBadge.className = `badge-status ${badgeClass || "status-low"}`;
+        logoBadge.textContent = labelText;
+      }
+      if (btnRemoveLogo) {
+        btnRemoveLogo.style.display = srcUrl ? "inline-flex" : "none";
+      }
+    };
+
+    logoUploadInput?.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (file.size > 3 * 1024 * 1024) {
+        MedHub.toast("Logo image size 3MB se kam honi chahiye", "warning");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function (evt) {
+        const rawUrl = evt.target.result;
+        const finishSet = (finalUrl) => {
+          if (logoHiddenInput) logoHiddenInput.value = finalUrl;
+          applyLogoPreviewState(finalUrl, "Custom Logo Set", "status-paid");
+          MedHub.toast("Store Print Logo select ho gaya! Save All Store Profile Details dabayein.", "success");
+        };
+        if (typeof Image === "function" && typeof document.createElement === "function") {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const maxSide = 220;
+              const scale = Math.min(1, maxSide / Math.max(img.width || maxSide, img.height || maxSide));
+              const w = Math.max(1, Math.round((img.width || maxSide) * scale));
+              const h = Math.max(1, Math.round((img.height || maxSide) * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              const compressed = canvas.toDataURL("image/png");
+              finishSet(compressed && compressed.length < rawUrl.length ? compressed : rawUrl);
+            } catch (err) {
+              finishSet(rawUrl);
+            }
+          };
+          img.onerror = () => finishSet(rawUrl);
+          img.src = rawUrl;
+        } else {
+          finishSet(rawUrl);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    btnRemoveLogo?.addEventListener("click", () => {
+      if (logoHiddenInput) logoHiddenInput.value = "__NONE__";
+      applyLogoPreviewState("", "Logo Removed", "status-low");
+      MedHub.toast("Store Print Logo remove ho gaya. Save All Store Profile Details dabayein.", "info");
     });
 
     // Real-time typing reflection in topbar

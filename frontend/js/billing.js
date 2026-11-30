@@ -1438,6 +1438,7 @@ MedHub.billing = {
     const qrImgUrl = MedHub.getUpiQrSrc
       ? MedHub.getUpiQrSrc(store, bill.grand_total, bill.bill_no, 140)
       : "";
+    const printLogoUrl = MedHub.getStorePrintLogo ? MedHub.getStorePrintLogo(store) : "";
 
     // WhatsApp Message Text
     const waText = encodeURIComponent(
@@ -1496,8 +1497,13 @@ MedHub.billing = {
             <!-- 1. NORMAL BILL VIEW (EXACT REPLICA OF USER PHOTO) -->
             <div id="normal-bill-container" class="printable-bill-view">
               <div id="printable-invoice" class="classic-receipt-paper">
-                <!-- STORE HEADER: LEFT = STORE NAME & ADDRESS, RIGHT = QR CODE & UPI ID -->
+                <!-- STORE HEADER: LEFT = STORE PRINT LOGO + STORE NAME & ADDRESS, RIGHT = QR CODE & UPI ID -->
                 <div class="classic-receipt-header classic-receipt-header-with-qr">
+                  ${printLogoUrl ? `
+                    <div class="classic-header-logo-wrap">
+                      <img src="${printLogoUrl}" alt="${store.store_name || "Store"} Logo" class="classic-header-logo-img" />
+                    </div>
+                  ` : ""}
                   <div class="classic-header-info">
                     <h2 class="classic-store-title">${store.store_name || "MEDICAL STORE"}</h2>
                     ${fullAddressLine ? `<p class="classic-store-address">${fullAddressLine}</p>` : ""}

@@ -538,7 +538,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261129g" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261130a" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -891,6 +891,18 @@ MedHub.getUpiQrSrc = function (store, amount = null, billNo = null, size = 140) 
     ...(billNo !== null && billNo !== undefined ? [`tn=${encodeURIComponent(`Bill-${billNo}`)}`] : [])
   ];
   return this.generateQrSvgDataUrl(`upi://pay?${params.join("&")}`, size);
+};
+
+MedHub.getStorePrintLogo = function (store) {
+  const s = store || {};
+  if (s.custom_logo_image === "__NONE__") return "";
+  if (s.custom_logo_image && String(s.custom_logo_image).trim()) {
+    return String(s.custom_logo_image).trim();
+  }
+  if (/sagar/i.test(String(s.store_name || ""))) {
+    return "images/sagar-print-logo.png?v=20261130a";
+  }
+  return "";
 };
 
 // 5. UTILITIES

@@ -147,9 +147,13 @@ MedHub.api = {
   // MEDICINE & STOCK EDIT SECURITY LOCK HELPERS (Synced via store_settings)
   // --------------------------------------------------------------------------
   _SEC_MARKER_REGEX: /\n?<!--medhub_sec2?:([A-Za-z0-9:+/=_-]+)-->/gi,
+  _LOGO_MARKER_REGEX: /\n?<!--medhub_logo:([A-Za-z0-9+/=_-]+)-->/gi,
 
   _stripSecurityMarker(text) {
-    return String(text || "").replace(/\n?<!--medhub_sec2?:[A-Za-z0-9:+/=_-]+-->/gi, "").trim();
+    return String(text || "")
+      .replace(/\n?<!--medhub_sec2?:[A-Za-z0-9:+/=_-]+-->/gi, "")
+      .replace(/\n?<!--medhub_logo:[A-Za-z0-9+/=_-]+-->/gi, "")
+      .trim();
   },
 
   _encodeSecBase64(str) {
@@ -216,18 +220,43 @@ MedHub.api = {
     }
   },
 
-  _packBillTermsWithSecurity(billTerms, hash, question = "", answerHash = "") {
+  _packBillTermsWithSecurity(billTerms, hash, question = "", answerHash = "", storeLogo = undefined) {
     const clean = this._stripSecurityMarker(billTerms);
+    const parts = clean ? [clean] : [];
     const cleanHash = String(hash || "").trim();
-    if (!cleanHash) return clean;
-    const payload = {
-      h: cleanHash,
-      q: String(question || "").trim(),
-      a: String(answerHash || "").trim()
-    };
-    const encoded = this._encodeSecBase64(JSON.stringify(payload));
-    const tag = encoded ? `<!--medhub_sec2:${encoded}-->` : `<!--medhub_sec:${cleanHash}-->`;
-    return clean ? `${clean}\n${tag}` : tag;
+    if (cleanHash) {
+      const payload = {
+        h: cleanHash,
+        q: String(question || "").trim(),
+        a: String(answerHash || "").trim()
+      };
+      const encoded = this._encodeSecBase64(JSON.stringify(payload));
+      parts.push(encoded ? `<!--medhub_sec2:${encoded}-->` : `<!--medhub_sec:${cleanHash}-->`);
+    }
+    if (storeLogo !== undefined && storeLogo !== null && String(storeLogo).trim()) {
+      const encodedLogo = this._encodeSecBase64(String(storeLogo).trim());
+      if (encodedLogo) parts.push(`<!--medhub_logo:${encodedLogo}-->`);
+    }
+    return parts.join("\n");
+  },
+
+  _getPrintLogoLocalKey(store) {
+    const scope = (store?.id || store?.user_email || MedHub.state.user?.store_id || MedHub.state.user?.email || MedHub.state.user?.username || localStorage.getItem("medhub_store_id") || localStorage.getItem("medhub_current_user") || "default")
+      .toString()
+      .toLowerCase()
+      .trim();
+    return `medhub_print_logo_${scope}`;
+  },
+
+  _saveLocalPrintLogo(store, logoVal) {
+    try {
+      const key = this._getPrintLogoLocalKey(store);
+      if (logoVal !== undefined && logoVal !== null && String(logoVal).trim()) {
+        localStorage.setItem(key, String(logoVal).trim());
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch (e) {}
   },
 
   _getEditSecurityLocalKey(store) {
@@ -282,6 +311,18 @@ MedHub.api = {
           const localHash = localStorage.getItem(key);
           if (localHash) copy.edit_security_hash = localHash;
         }
+      } catch (e) {}
+    }
+
+    const matchLogo = rawTerms.match(/<!--medhub_logo:([A-Za-z0-9+/=]+)-->/i);
+    if (matchLogo && matchLogo[1]) {
+      try {
+        copy.custom_logo_image = String(this._decodeSecBase64(matchLogo[1]) || "").trim();
+      } catch (e) {}
+    } else if (copy.custom_logo_image === undefined) {
+      try {
+        const localLogo = localStorage.getItem(this._getPrintLogoLocalKey(copy));
+        if (localLogo) copy.custom_logo_image = localLogo;
       } catch (e) {}
     }
 
@@ -777,15 +818,17 @@ MedHub.api = {
             dbPayload[col] = merged[col];
           }
         }
-        // Pack security metadata cleanly inside bill_terms ONLY in cloud payload
-        if (activeSecHash || dbPayload.bill_terms !== undefined) {
+        // Pack security & store print logo metadata cleanly inside bill_terms ONLY in cloud payload
+        if (activeSecHash || dbPayload.bill_terms !== undefined || merged.custom_logo_image !== undefined) {
           dbPayload.bill_terms = this._packBillTermsWithSecurity(
             dbPayload.bill_terms || "",
             activeSecHash,
             activeSecQuestion,
-            activeSecAnswerHash
+            activeSecAnswerHash,
+            merged.custom_logo_image
           );
         }
+        this._saveLocalPrintLogo(merged, merged.custom_logo_image);
         dbPayload.updated_at = new Date().toISOString();
 
         // Check if row exists by integer id OR user_email

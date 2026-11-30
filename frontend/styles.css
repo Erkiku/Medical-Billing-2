@@ -3075,6 +3075,23 @@ input[type="number"] {
   text-align: left;
 }
 
+.classic-header-logo-wrap {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.classic-header-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+  display: block;
+}
+
 .classic-header-info {
   flex: 1;
   min-width: 0;
@@ -3699,6 +3716,16 @@ input[type="number"] {
     background: #ffffff !important;
     padding: 7px 9px !important;
     box-sizing: border-box !important;
+  }
+
+  .classic-header-logo-wrap {
+    width: 52px !important;
+    height: 52px !important;
+  }
+
+  .classic-header-logo-img {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .classic-store-title {
