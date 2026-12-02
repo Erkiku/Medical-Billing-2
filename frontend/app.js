@@ -244,6 +244,8 @@ MedHub.router = {
   logout() {
     MedHub.state.isAuthenticated = false;
     MedHub.state.impersonatedStore = null;
+    MedHub.state.doctor = { name: "", phone: "", hospital: "" };
+    if (MedHub.billing) MedHub.billing._doctorEditedByUser = false;
     if (MedHub.api && typeof MedHub.api.lockEditSession === "function") {
       MedHub.api.lockEditSession();
     }

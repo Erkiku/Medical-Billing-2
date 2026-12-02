@@ -608,6 +608,8 @@ MedHub.login = {
       name: pharmacistName,
       store_id: storeId
     };
+    MedHub.state.doctor = { name: "", phone: "", hospital: "" };
+    if (MedHub.billing) MedHub.billing._doctorEditedByUser = false;
 
     try {
       localStorage.setItem("medhub_authenticated", "true");

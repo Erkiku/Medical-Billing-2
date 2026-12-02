@@ -253,6 +253,9 @@ MedHub.settings = {
       // REAL-TIME UPDATE TO TOPBAR & SIDEBAR USER BADGE
       MedHub.updateStoreHeader(payload);
       MedHub.updateUserBadge(pharmacistName);
+      if (MedHub.billing && !MedHub.billing._doctorEditedByUser) {
+        MedHub.state.doctor = { name: "", phone: "", hospital: "" };
+      }
 
       // SAVE TO SUPABASE & LOCAL
       const saved = await MedHub.api.saveStoreSettings(payload);

@@ -12,6 +12,30 @@ MedHub.billing = {
   _printKeyHandler: null,
   _lastBillSig: "",
   _lastBillAt: 0,
+  _doctorEditedByUser: false,
+
+  getDefaultStoreDoctor() {
+    const liveStore = (MedHub.state && MedHub.state.store) ? MedHub.state.store : {};
+    const hasLoggedInStore = Boolean(
+      MedHub.state?.isAuthenticated ||
+      liveStore.id ||
+      liveStore.user_email ||
+      liveStore.pharmacist_name
+    );
+    if (!hasLoggedInStore) return { name: "", phone: "", hospital: "" };
+    const rawName = String(
+      (liveStore.pharmacist_name && String(liveStore.pharmacist_name).trim()) ||
+      (MedHub.state?.user?.name && String(MedHub.state.user.name).trim()) ||
+      ""
+    ).trim();
+    const rawDigits = String(liveStore.phone || "").replace(/\D/g, "");
+    const phone10 = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+    return {
+      name: rawName,
+      phone: phone10,
+      hospital: String(liveStore.store_name || "").trim()
+    };
+  },
 
   render(container) {
     if ((!MedHub.state.medicines || MedHub.state.medicines.length === 0) && MedHub.api?.getMedicines) {
@@ -19,6 +43,18 @@ MedHub.billing = {
     }
     const store = { ...MedHub.defaultStore, ...MedHub.state.store };
     const editingBill = MedHub.state.editingBill || null;
+    if (!editingBill && !this._doctorEditedByUser) {
+      const defDoc = this.getDefaultStoreDoctor();
+      if (!MedHub.state.doctor.name && defDoc.name) {
+        MedHub.state.doctor.name = defDoc.name;
+      }
+      if (!MedHub.state.doctor.phone && defDoc.phone) {
+        MedHub.state.doctor.phone = defDoc.phone;
+      }
+      if (!MedHub.state.doctor.hospital && defDoc.hospital) {
+        MedHub.state.doctor.hospital = defDoc.hospital;
+      }
+    }
     const escAttr = (val) => String(val ?? "")
       .replace(/&/g, "&amp;")
       .replace(/"/g, "&quot;")
@@ -397,11 +433,13 @@ MedHub.billing = {
     const syncCustMobile = (e) => { MedHub.state.customer.mobile = e.target.value; };
     const syncCustAddress = (e) => { MedHub.state.customer.address = e.target.value; };
     const syncDocName = (e) => {
+      this._doctorEditedByUser = true;
       MedHub.state.doctor.name = e.target.value;
       docName?.classList?.remove("marg-input-error");
       self.updateDoctorComplianceUI();
     };
     const syncDocMobile = (e) => {
+      this._doctorEditedByUser = true;
       MedHub.state.doctor.phone = e.target.value;
       docMobile?.classList?.remove("marg-input-error");
       self.updateDoctorComplianceUI();
@@ -1286,6 +1324,7 @@ MedHub.billing = {
       bill_no: bill.bill_no,
       original: bill
     };
+    this._doctorEditedByUser = true;
     MedHub.state.customer = {
       name: resolvedCustName && resolvedCustName.toLowerCase() !== "walk-in customer" ? resolvedCustName : "",
       mobile: String(bill.customer_mobile || bill.customers?.mobile || "").trim(),
@@ -1345,6 +1384,7 @@ MedHub.billing = {
   },
 
   cancelEditMode() {
+    this._doctorEditedByUser = false;
     MedHub.state.editingBill = null;
     MedHub.state.cart = [];
     MedHub.state.customer = { name: "", mobile: "", address: "" };
@@ -1478,7 +1518,8 @@ MedHub.billing = {
           this.showInvoiceModal(savedBill);
         }
 
-        // Reset cart, edit mode & fields
+        // Reset cart, edit mode & fields (fresh bill re-fills default logged-in store Doctor Name & Phone)
+        this._doctorEditedByUser = false;
         MedHub.state.editingBill = null;
         MedHub.state.cart = [];
         MedHub.state.customer = { name: "", mobile: "", address: "" };
