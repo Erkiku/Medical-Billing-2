@@ -550,7 +550,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261130c" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261202a" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -912,7 +912,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261130c";
+    return "images/sagar-print-logo.png?v=20261202a";
   }
   return "";
 };
@@ -993,9 +993,25 @@ MedHub.parseMonthYear = function (dateStr) {
       if (parts.length === 3 && parts[2].length === 4) {
         return { month: parts[1].padStart(2, "0"), year: parts[2] };
       }
+      if (parts.length === 3 && parts[2].length === 2) {
+        return { month: parts[1].padStart(2, "0"), year: `20${parts[2]}` };
+      }
     }
   }
   return { month: "", year: "" };
+};
+
+MedHub.getExpiryMonthsRemaining = function (dateStr, refDate = new Date()) {
+  const { month, year } = this.parseMonthYear(dateStr);
+  const mNum = Number(month);
+  const yNum = Number(year);
+  if (!yNum || !mNum || mNum < 1 || mNum > 12) return null;
+  return (yNum - refDate.getFullYear()) * 12 + (mNum - (refDate.getMonth() + 1));
+};
+
+MedHub.isExpiringWithinMonths = function (dateStr, maxMonths = 2, refDate = new Date()) {
+  const diff = this.getExpiryMonthsRemaining(dateStr, refDate);
+  return diff !== null && diff <= maxMonths;
 };
 
 // Parses pack size string (e.g. "1x10", "2 x 15", "15", "1x100ml") to compute tablets/units per pack

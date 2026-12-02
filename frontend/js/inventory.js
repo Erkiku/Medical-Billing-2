@@ -37,6 +37,13 @@ MedHub.inventory = {
     return { packs, tablets };
   },
 
+  isMedicineExpiringSoon(med, withinMonths = 2, refDate = new Date()) {
+    if (!med || Number(med.available_qty || 0) <= 0) return false;
+    return MedHub.isExpiringWithinMonths
+      ? MedHub.isExpiringWithinMonths(med.nearest_expiry, withinMonths, refDate)
+      : false;
+  },
+
   async render(container) {
     this.medicinesList = await MedHub.api.getMedicines();
     await Promise.all([
@@ -48,6 +55,7 @@ MedHub.inventory = {
     const totalSkus = this.medicinesList.length;
     const lowStockCount = this.medicinesList.filter(m => m.status === "low").length;
     const outStockCount = this.medicinesList.filter(m => m.status === "out").length;
+    const expiringSoonCount = this.medicinesList.filter(m => this.isMedicineExpiringSoon(m, 2)).length;
     const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls();
@@ -84,20 +92,25 @@ MedHub.inventory = {
 
         <!-- STATS KPI CARDS -->
         <div class="stats-grid" style="margin-top: 16px;">
-          <div class="stat-card">
+          <div class="stat-card stat-card-clickable" data-tab="all" id="inv-kpi-card-all" title="Show All Medicines">
             <span class="stat-label">Total Medicines (SKUs)</span>
             <span class="stat-value" id="inv-kpi-skus">${totalSkus}</span>
             <span class="stat-note" id="inv-kpi-units">${totalUnits} total units in stock</span>
           </div>
-          <div class="stat-card stat-low">
+          <div class="stat-card stat-low stat-card-clickable" data-tab="low" id="inv-kpi-card-low" title="Filter Low Stock">
             <span class="stat-label">Low Stock Alert</span>
             <span class="stat-value" id="inv-kpi-low">${lowStockCount}</span>
             <span class="stat-note">Reorder required soon</span>
           </div>
-          <div class="stat-card stat-out">
+          <div class="stat-card stat-out stat-card-clickable" data-tab="out" id="inv-kpi-card-out" title="Filter Out of Stock">
             <span class="stat-label">Out of Stock</span>
             <span class="stat-value" id="inv-kpi-out">${outStockCount}</span>
             <span class="stat-note">Zero units available</span>
+          </div>
+          <div class="stat-card stat-expiring stat-card-clickable ${this.currentTab === 'expiring' ? 'active-filter' : ''}" data-tab="expiring" id="inv-kpi-card-expiring" title="Click to view medicines expiring in ≤ 2 months">
+            <span class="stat-label">Expiry Alert (≤ 2 Months)</span>
+            <span class="stat-value" id="inv-kpi-expiring">${expiringSoonCount}</span>
+            <span class="stat-note">In-stock expiring ≤ 2 months</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Categories Configured</span>
@@ -114,6 +127,7 @@ MedHub.inventory = {
               <button type="button" class="tab-pill ${this.currentTab === 'all' ? 'active' : ''}" data-tab="all" id="inv-tab-all">All (${totalSkus})</button>
               <button type="button" class="tab-pill ${this.currentTab === 'low' ? 'active' : ''}" data-tab="low" id="inv-tab-low">Low Stock (${lowStockCount})</button>
               <button type="button" class="tab-pill ${this.currentTab === 'out' ? 'active' : ''}" data-tab="out" id="inv-tab-out">Out of Stock (${outStockCount})</button>
+              <button type="button" class="tab-pill ${this.currentTab === 'expiring' ? 'active' : ''}" data-tab="expiring" id="inv-tab-expiring">Expiry ≤ 2M (${expiringSoonCount})</button>
             </div>
 
             <!-- Search and category dropdown -->
@@ -172,6 +186,8 @@ MedHub.inventory = {
       list = list.filter(m => m.status === "low");
     } else if (this.currentTab === "out") {
       list = list.filter(m => m.status === "out");
+    } else if (this.currentTab === "expiring") {
+      list = list.filter(m => this.isMedicineExpiringSoon(m, 2));
     }
 
     if (this.categoryFilter !== "all") {
@@ -240,7 +256,10 @@ MedHub.inventory = {
             <strong style="font-size:14px;">${Number(qtyNum.toFixed(2))}</strong>
             <div style="font-size:10px;color:#64748b;">${totalInnerUnits} ${totalInnerUnits === 1 ? unitLbl.singular : unitLbl.plural}</div>
           </td>
-          <td class="cell-nowrap">${MedHub.formatExpiry ? MedHub.formatExpiry(m.nearest_expiry) : MedHub.formatDate(m.nearest_expiry)}</td>
+          <td class="cell-nowrap">
+            ${MedHub.formatExpiry ? MedHub.formatExpiry(m.nearest_expiry) : MedHub.formatDate(m.nearest_expiry)}
+            ${this.isMedicineExpiringSoon(m, 2) ? `<div style="font-size:10px;font-weight:800;color:#dc2626;">${(MedHub.getExpiryMonthsRemaining && MedHub.getExpiryMonthsRemaining(m.nearest_expiry) < 0) ? "Expired" : "Exp ≤ 2M"}</div>` : ""}
+          </td>
           <td class="cell-nowrap">${statusBadge}</td>
           ${canEdit ? `
             <td class="cell-nowrap table-actions-cell">
@@ -263,14 +282,22 @@ MedHub.inventory = {
   bindEvents(container) {
     const self = this;
 
-    // Tabs
-    container.querySelectorAll(".tab-pill").forEach(pill => {
-      pill.addEventListener("click", () => {
-        container.querySelectorAll(".tab-pill").forEach(p => p.classList.remove("active"));
-        pill.classList.add("active");
-        self.currentTab = pill.dataset.tab;
-        self.updateTableOnly();
+    // Tabs & Clickable KPI Filter Boxes
+    const activateTab = (tabName) => {
+      self.currentTab = tabName || "all";
+      container.querySelectorAll(".tab-pill").forEach(p => {
+        p.classList.toggle("active", p.dataset.tab === self.currentTab);
       });
+      container.querySelectorAll(".stat-card-clickable").forEach(c => {
+        c.classList.toggle("active-filter", c.dataset.tab === self.currentTab);
+      });
+      self.updateTableOnly();
+    };
+    container.querySelectorAll(".tab-pill").forEach(pill => {
+      pill.addEventListener("click", () => activateTab(pill.dataset.tab));
+    });
+    container.querySelectorAll(".stat-card-clickable").forEach(card => {
+      card.addEventListener("click", () => activateTab(card.dataset.tab));
     });
 
     // Search input
@@ -390,6 +417,7 @@ MedHub.inventory = {
     const totalSkus = this.medicinesList.length;
     const lowStockCount = this.medicinesList.filter(m => m.status === "low").length;
     const outStockCount = this.medicinesList.filter(m => m.status === "out").length;
+    const expiringSoonCount = this.medicinesList.filter(m => this.isMedicineExpiringSoon(m, 2)).length;
     const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
     const catCount = (MedHub.state.categories && MedHub.state.categories.length) || 16;
 
@@ -406,12 +434,15 @@ MedHub.inventory = {
     const elOut = document.getElementById("inv-kpi-out");
     if (elOut) elOut.innerText = outStockCount;
 
+    const elExpiring = document.getElementById("inv-kpi-expiring");
+    if (elExpiring) elExpiring.innerText = expiringSoonCount;
+
     const elCats = document.getElementById("inv-kpi-cats");
     if (elCats) elCats.innerText = catCount;
 
     // Fallback query selector for stats cards
     const statCards = document.querySelectorAll(".inventory-page-wrap .stat-card");
-    if (statCards.length >= 4) {
+    if (statCards.length >= 5) {
       const v0 = statCards[0].querySelector(".stat-value");
       const n0 = statCards[0].querySelector(".stat-note");
       if (v0) v0.innerText = totalSkus;
@@ -424,16 +455,21 @@ MedHub.inventory = {
       if (v2) v2.innerText = outStockCount;
 
       const v3 = statCards[3].querySelector(".stat-value");
-      if (v3) v3.innerText = catCount;
+      if (v3) v3.innerText = expiringSoonCount;
+
+      const v4 = statCards[4].querySelector(".stat-value");
+      if (v4) v4.innerText = catCount;
     }
 
-    // 3. Real-Time Update of Tab Pills (All, Low Stock, Out of Stock)
+    // 3. Real-Time Update of Tab Pills (All, Low Stock, Out of Stock, Expiry <= 2M)
     const tabAll = document.getElementById("inv-tab-all") || document.querySelector('.tab-pill[data-tab="all"]');
     const tabLow = document.getElementById("inv-tab-low") || document.querySelector('.tab-pill[data-tab="low"]');
     const tabOut = document.getElementById("inv-tab-out") || document.querySelector('.tab-pill[data-tab="out"]');
+    const tabExp = document.getElementById("inv-tab-expiring") || document.querySelector('.tab-pill[data-tab="expiring"]');
     if (tabAll) tabAll.innerText = `All (${totalSkus})`;
     if (tabLow) tabLow.innerText = `Low Stock (${lowStockCount})`;
     if (tabOut) tabOut.innerText = `Out of Stock (${outStockCount})`;
+    if (tabExp) tabExp.innerText = `Expiry ≤ 2M (${expiringSoonCount})`;
 
     // 4. Real-Time Update of Table Rows
     const tbody = document.getElementById("inventory-tbody");
@@ -441,7 +477,7 @@ MedHub.inventory = {
 
     // 5. Broadcast global event so POS billing and dashboard reflect changes immediately
     window.dispatchEvent(new CustomEvent("medhub:stock_updated", {
-      detail: { totalSkus, totalUnits, lowStockCount, outStockCount }
+      detail: { totalSkus, totalUnits, lowStockCount, outStockCount, expiringSoonCount }
     }));
   },
 

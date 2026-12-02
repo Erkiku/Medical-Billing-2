@@ -1500,6 +1500,11 @@ input[type="number"] {
   gap: 16px;
 }
 
+.inventory-page-wrap .stats-grid {
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 14px;
+}
+
 .stat-card {
   background: var(--cream-surface);
   border: 1.5px solid var(--cream-border);
@@ -1510,6 +1515,21 @@ input[type="number"] {
   box-shadow: var(--shadow-sm);
   position: relative;
   overflow: hidden;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.stat-card-clickable {
+  cursor: pointer;
+}
+
+.stat-card-clickable:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.stat-card-clickable.active-filter {
+  border-color: var(--blue-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
 }
 
 .stat-card::before {
@@ -1528,6 +1548,14 @@ input[type="number"] {
 
 .stat-card.stat-out::before {
   background: var(--red);
+}
+
+.stat-card.stat-expiring::before {
+  background: #ea580c;
+}
+
+.stat-card.stat-expiring .stat-value {
+  color: #c2410c;
 }
 
 .stat-label {
