@@ -550,7 +550,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261202e" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261202f" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -912,7 +912,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261202e";
+    return "images/sagar-print-logo.png?v=20261202f";
   }
   return "";
 };
@@ -1215,54 +1215,55 @@ MedHub.exportToPdf = function (elementId, fileName) {
       });
     }
 
-    const renderWidthPx = isWideReport ? 1040 : (isReceipt ? 760 : 720);
+        // IMPORTANT: Keep position static without negative offsets and full 100% width with margin 0
+        // so html2pdf's container bounds match html2canvas capture with zero horizontal X-shift or clipping.
+        clone.style.position = "static";
+        clone.style.left = "0";
+        clone.style.top = "0";
+        clone.style.transform = "none";
+        clone.style.opacity = "1";
+        clone.style.width = "100%";
+        clone.style.maxWidth = "100%";
+        clone.style.height = "auto";
+        clone.style.maxHeight = "none";
+        clone.style.overflow = "visible";
+        clone.style.background = "#ffffff";
+        clone.style.boxShadow = "none";
+        clone.style.margin = "0";
+        clone.style.padding = isReceipt ? "6px" : "14px 16px";
+        clone.style.boxSizing = "border-box";
 
-    // IMPORTANT: Keep position static without negative offsets so html2canvas never captures a blank offscreen box
-    clone.style.position = "static";
-    clone.style.left = "auto";
-    clone.style.top = "auto";
-    clone.style.transform = "none";
-    clone.style.width = `${renderWidthPx}px`;
-    clone.style.maxWidth = `${renderWidthPx}px`;
-    clone.style.height = "auto";
-    clone.style.maxHeight = "none";
-    clone.style.overflow = "visible";
-    clone.style.background = "#ffffff";
-    clone.style.boxShadow = "none";
-    clone.style.margin = "0 auto";
-    clone.style.padding = isReceipt ? "6px" : "18px 20px";
-    clone.style.boxSizing = "border-box";
+        if (isWideReport) {
+          const styleFix = document.createElement("style");
+          styleFix.textContent = `
+            #${clone.id} { width: 100% !important; max-width: 100% !important; margin: 0 !important; box-sizing: border-box !important; }
+            #${clone.id} table { width: 100% !important; table-layout: auto !important; border-collapse: collapse !important; font-size: 10px !important; }
+            #${clone.id} th, #${clone.id} td { white-space: normal !important; overflow-wrap: anywhere !important; padding: 5px 5px !important; line-height: 1.3 !important; }
+            #${clone.id} th.pdf-nowrap, #${clone.id} td.pdf-nowrap { white-space: nowrap !important; word-break: normal !important; }
+            #${clone.id} tr { page-break-inside: avoid !important; break-inside: avoid !important; }
+          `;
+          clone.prepend(styleFix);
+        }
 
-    if (isWideReport) {
-      const styleFix = document.createElement("style");
-      styleFix.textContent = `
-        #${clone.id} table { width: 100% !important; table-layout: auto !important; border-collapse: collapse !important; font-size: 11px !important; }
-        #${clone.id} th, #${clone.id} td { white-space: normal !important; word-break: break-word !important; padding: 6px 6px !important; }
-        #${clone.id} tr { page-break-inside: avoid !important; break-inside: avoid !important; }
-      `;
-      clone.prepend(styleFix);
-    }
-
-    const rowCount = clone.querySelectorAll("tbody tr").length;
-    const safeScale = rowCount > 50 ? 1.15 : (rowCount > 20 ? 1.4 : 1.75);
-    const opt = {
-      margin: isReceipt ? [5, 5, 5, 5] : [6, 6, 8, 6],
-      filename: `${fileName}.pdf`,
-      image: { type: "jpeg", quality: 0.96 },
-      pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".classic-total-row", ".invoice-summary"] },
-      html2canvas: {
-        scale: safeScale,
-        useCORS: true,
-        allowTaint: false,
-        backgroundColor: "#ffffff",
-        logging: false,
-        scrollY: 0,
-        scrollX: 0,
-        windowWidth: renderWidthPx + 40
-      },
-      jsPDF: isReceipt
-        ? { unit: "mm", format: "a5", orientation: "landscape" }
-        : { unit: "mm", format: "a4", orientation: isWideReport ? "landscape" : "portrait" }
+        const rowCount = clone.querySelectorAll("tbody tr").length;
+        const safeScale = rowCount > 50 ? 1.15 : (rowCount > 20 ? 1.4 : 1.75);
+        const opt = {
+          margin: isReceipt ? [5, 5, 5, 5] : [6, 6, 8, 6],
+          filename: `${fileName}.pdf`,
+          image: { type: "jpeg", quality: 0.96 },
+          pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".classic-total-row", ".invoice-summary"] },
+          html2canvas: {
+            scale: safeScale,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: "#ffffff",
+            logging: false,
+            scrollY: 0,
+            scrollX: 0
+          },
+          jsPDF: isReceipt
+            ? { unit: "mm", format: "a5", orientation: "landscape" }
+            : { unit: "mm", format: "a4", orientation: isWideReport ? "landscape" : "portrait" }
     };
 
     let finished = false;

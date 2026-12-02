@@ -487,51 +487,97 @@ MedHub.inventory = {
     const lic = MedHub.formatStoreLicenses ? MedHub.formatStoreLicenses(store) : { gstin: store.gstin || "", dl20: store.dl_no_20b || store.drug_license_no || "", dl21: store.dl_no_21b || "" };
     const list = this.getFilteredMedicines();
 
+    if (!list.length) {
+      MedHub.toast("Selected filter me download karne ke liye koi medicine nahi hai", "warning");
+      return;
+    }
+
+    const tabKey = String(this.currentTab || "all").toLowerCase();
+    const tabMetaMap = {
+      out: {
+        badge: "OUT OF STOCK MEDICINES REPORT",
+        subBadge: "ZERO-STOCK / REORDER STATEMENT",
+        fileTag: "Out_Of_Stock_Medicines",
+        filterLabel: "Out of Stock (0 Units)"
+      },
+      low: {
+        badge: "LOW STOCK ALERT REPORT",
+        subBadge: "URGENT REORDER STATEMENT",
+        fileTag: "Low_Stock_Medicines",
+        filterLabel: "Low Stock Alert"
+      },
+      expiring: {
+        badge: "EXPIRY ALERT REPORT (≤ 2 MONTHS)",
+        subBadge: "NEAR-EXPIRY STOCK AUDIT",
+        fileTag: "Expiry_Alert_Medicines",
+        filterLabel: "Expiring Within 2 Months"
+      },
+      all: {
+        badge: "STOCK INVENTORY REPORT",
+        subBadge: "FORMAL AUDIT STATEMENT",
+        fileTag: "Stock_Inventory_Report",
+        filterLabel: "All Stock Medicines"
+      }
+    };
+    const tabMeta = tabMetaMap[tabKey] || tabMetaMap.all;
+    const catFilter = document.getElementById("filter-category")?.value || "all";
+    const searchFilter = (document.getElementById("inv-search")?.value || "").trim();
+    const filterParts = [tabMeta.filterLabel];
+    if (catFilter && catFilter !== "all") filterParts.push(`Category: ${catFilter}`);
+    if (searchFilter) filterParts.push(`Search: "${searchFilter}"`);
+
     const totalUnits = list.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0);
     const totalValuation = list.reduce((sum, m) => sum + ((Number(m.available_qty) || 0) * (Number(m.selling_rate) || Number(m.mrp) || 0)), 0);
+    const printLogo = MedHub.getStorePrintLogo ? MedHub.getStorePrintLogo(store) : "";
+    const esc = (v) => MedHub.escapeHtml ? MedHub.escapeHtml(v) : String(v ?? "");
+    const addrFull = [store.address, store.city, store.state].filter(Boolean).join(", ") + (store.pincode ? ` - ${store.pincode}` : "");
 
     let reportWrap = document.getElementById("temp-inventory-pdf-wrap");
     if (!reportWrap) {
       reportWrap = document.createElement("div");
       reportWrap.id = "temp-inventory-pdf-wrap";
-      reportWrap.style.cssText = "position: absolute; left: 0; top: 0; width: 1040px; pointer-events: none; z-index: -1;";
+      reportWrap.style.cssText = "position: fixed; left: 0; top: 0; width: 100%; max-width: 1060px; opacity: 0; pointer-events: none; z-index: -1;";
       document.body.appendChild(reportWrap);
     }
 
     reportWrap.innerHTML = `
-      <div id="formal-inventory-report-sheet" class="invoice-sheet" style="padding: 24px; background: #ffffff;">
+      <div id="formal-inventory-report-sheet" class="invoice-sheet" style="width: 100%; max-width: 100%; margin: 0; padding: 16px; background: #ffffff; box-sizing: border-box;">
         <!-- FORMAL MEDICAL STORE HEADER (PROPER DETAILS IN HEADER) -->
         <div class="invoice-formal-header">
-          <div class="formal-header-top">
-            <div class="formal-store-info">
-              <h1 class="formal-store-name">${store.store_name || "MEDICAL STORE"}</h1>
-              <p class="formal-store-tagline">${store.tagline || "Retail & Wholesale Chemists"}</p>
-              <p class="formal-store-address">
-                ${store.address || ""}${store.city ? `, ${store.city}` : ""}${store.state ? `, ${store.state}` : ""}${store.pincode ? ` - ${store.pincode}` : ""}
-              </p>
+          <div class="formal-header-top" style="gap: 12px; align-items: flex-start;">
+            ${printLogo ? `
+              <div class="formal-store-logo-box" style="flex-shrink:0;">
+                <img src="${esc(printLogo)}" alt="${esc(store.store_name || "Store")} Logo" class="formal-store-logo-img" style="width:68px;height:68px;object-fit:contain;border-radius:8px;border:1px solid #cbd5e1;padding:3px;background:#ffffff;" />
+              </div>
+            ` : ""}
+            <div class="formal-store-info" style="flex:1;min-width:0;">
+              <h1 class="formal-store-name">${esc(store.store_name || "MEDICAL STORE")}</h1>
+              <p class="formal-store-tagline">${esc(store.tagline || "Retail & Wholesale Chemists")}</p>
+              <p class="formal-store-address">${esc(addrFull)}</p>
               <p class="formal-store-contact">
-                <span><strong>Phone:</strong> ${store.phone || "—"}</span>
-                ${store.upi_id ? `<span> | <strong>UPI:</strong> ${store.upi_id}</span>` : ""}
+                <span><strong>Phone:</strong> ${esc(store.phone || "—")}</span>
+                ${store.email ? `<span> | <strong>Email:</strong> ${esc(store.email)}</span>` : ""}
+                ${store.upi_id ? `<span> | <strong>UPI:</strong> ${esc(store.upi_id)}</span>` : ""}
               </p>
             </div>
-            <div class="formal-header-badge-box">
-              <span class="formal-tax-badge">STOCK INVENTORY REPORT</span>
-              <span class="formal-sub-badge">FORMAL AUDIT STATEMENT</span>
+            <div class="formal-header-badge-box" style="flex-shrink:0;">
+              <span class="formal-tax-badge">${esc(tabMeta.badge)}</span>
+              <span class="formal-sub-badge">${esc(tabMeta.subBadge)}</span>
             </div>
           </div>
 
           <div class="formal-regulatory-bar">
-            ${lic.gstin ? `<div class="reg-item"><strong>GSTIN:</strong> ${lic.gstin}</div>` : ""}
-            ${lic.dl20 ? `<div class="reg-item"><strong>D.L. No. (20B):</strong> ${lic.dl20}</div>` : ""}
-            ${lic.dl21 ? `<div class="reg-item"><strong>D.L. No. (21B):</strong> ${lic.dl21}</div>` : ""}
-            ${store.fssai_no ? `<div class="reg-item"><strong>FSSAI:</strong> ${store.fssai_no}</div>` : ""}
+            ${lic.gstin ? `<div class="reg-item"><strong>GSTIN:</strong> ${esc(lic.gstin)}</div>` : ""}
+            ${lic.dl20 ? `<div class="reg-item"><strong>D.L. No. (20B):</strong> ${esc(lic.dl20)}</div>` : ""}
+            ${lic.dl21 ? `<div class="reg-item"><strong>D.L. No. (21B):</strong> ${esc(lic.dl21)}</div>` : ""}
+            ${store.fssai_no ? `<div class="reg-item"><strong>FSSAI:</strong> ${esc(store.fssai_no)}</div>` : ""}
           </div>
         </div>
 
-        <div class="formal-info-boxes-grid" style="margin-top: 14px;">
+        <div class="formal-info-boxes-grid" style="margin-top: 12px;">
           <div class="formal-info-box">
-            <p><strong>Report Date & Time:</strong> ${new Date().toLocaleString("en-IN")}</p>
-            <p><strong>Stock Category Filter:</strong> ${this.currentTab.toUpperCase()} (${list.length} Items Listed)</p>
+            <p><strong>Selected Filter:</strong> ${esc(filterParts.join(" | "))} (${list.length} Medicines)</p>
+            <p><strong>Report Date & Time:</strong> ${esc(new Date().toLocaleString("en-IN"))}</p>
           </div>
           <div class="formal-info-box" style="text-align: right;">
             <p><strong>Total In-Stock Units:</strong> ${totalUnits} units</p>
@@ -539,48 +585,48 @@ MedHub.inventory = {
           </div>
         </div>
 
-        <table class="invoice-table" style="margin-top: 14px;">
+        <table class="invoice-table" style="margin-top: 12px; width: 100%;">
           <thead>
             <tr>
-              <th style="width: 30px;">#</th>
+              <th class="pdf-nowrap" style="width: 28px;">#</th>
               <th>Medicine Name & Salt Composition</th>
               <th>Manufacturer</th>
               <th>Category</th>
-              <th>Schedule</th>
-              <th>Pack</th>
-              <th>MRP</th>
-              <th>Rate</th>
-              <th>Qty</th>
-              <th>Expiry</th>
-              <th>Status</th>
+              <th class="pdf-nowrap">Schedule</th>
+              <th class="pdf-nowrap">Pack</th>
+              <th class="pdf-nowrap">MRP</th>
+              <th class="pdf-nowrap">Rate</th>
+              <th class="pdf-nowrap">Qty</th>
+              <th class="pdf-nowrap">Expiry</th>
+              <th class="pdf-nowrap">Status</th>
             </tr>
           </thead>
           <tbody>
             ${list.map((m, i) => `
               <tr>
-                <td>${i + 1}</td>
+                <td class="pdf-nowrap">${i + 1}</td>
                 <td>
-                  <strong>${m.name}</strong>
-                  ${m.salt_composition ? `<div style="font-size:10px;color:#64748b;">${m.salt_composition}</div>` : ""}
+                  <strong>${esc(m.name)}</strong>
+                  ${m.salt_composition ? `<div style="font-size:9px;color:#475569;">${esc(m.salt_composition)}</div>` : ""}
                 </td>
-                <td>${m.company || "—"}</td>
-                <td>${m.category || "Tablet"}</td>
-                <td><span class="badge-schedule ${m.drug_schedule && m.drug_schedule.includes('H') ? 'schedule-h' : 'schedule-gen'}">${m.drug_schedule || "General"}</span></td>
-                <td>${m.pack_size || "1 × 10"}</td>
-                <td>₹${Number(m.mrp).toFixed(2)}</td>
-                <td>₹${Number(m.selling_rate || m.mrp).toFixed(2)}</td>
-                <td><strong>${m.available_qty || 0}</strong></td>
-                <td>${MedHub.formatExpiry ? MedHub.formatExpiry(m.nearest_expiry) : MedHub.formatDate(m.nearest_expiry)}</td>
-                <td>${m.status === 'out' ? 'Out of Stock' : (m.status === 'low' ? 'Low Stock' : 'In Stock')}</td>
+                <td>${esc(m.company || "—")}</td>
+                <td>${esc(m.category || "Tablet")}</td>
+                <td class="pdf-nowrap"><span class="badge-schedule ${m.drug_schedule && m.drug_schedule.includes('H') ? 'schedule-h' : 'schedule-gen'}">${esc(m.drug_schedule || "General")}</span></td>
+                <td class="pdf-nowrap">${esc(m.pack_size || "1 × 10")}</td>
+                <td class="pdf-nowrap">₹${Number(m.mrp || 0).toFixed(2)}</td>
+                <td class="pdf-nowrap">₹${Number(m.selling_rate || m.mrp || 0).toFixed(2)}</td>
+                <td class="pdf-nowrap"><strong>${Number(m.available_qty) || 0}</strong></td>
+                <td class="pdf-nowrap">${MedHub.formatExpiry ? MedHub.formatExpiry(m.nearest_expiry) : MedHub.formatDate(m.nearest_expiry)}</td>
+                <td class="pdf-nowrap">${m.status === 'out' ? 'Out of Stock' : (m.status === 'low' ? 'Low Stock' : 'In Stock')}</td>
               </tr>
             `).join("")}
           </tbody>
         </table>
 
-        <div class="invoice-summary" style="margin-top: 16px;">
+        <div class="invoice-summary" style="margin-top: 14px;">
           <div class="invoice-summary-left">
-            <p style="font-size:11px;color:#64748b;">
-              Official Stock Inventory & Valuation Register of ${store.store_name}. Generated by MediCare Pharma OS.
+            <p style="font-size:10px;color:#64748b;">
+              Official ${esc(tabMeta.badge)} of ${esc(store.store_name || "Medical Store")}. Generated by MediCare Pharma OS.
             </p>
             <div class="pharmacy-stamp-box">
               <p>Registered Pharmacist Stamp & Signature</p>
@@ -594,7 +640,8 @@ MedHub.inventory = {
       </div>
     `;
 
-    MedHub.exportToPdf("formal-inventory-report-sheet", `${(store.store_name || "Pharmacy").replace(/[^a-zA-Z0-9]/g, '_')}_Stock_Report`);
+    const safeStorePrefix = (store.store_name || "Pharmacy").replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Pharmacy";
+    MedHub.exportToPdf("formal-inventory-report-sheet", `${safeStorePrefix}_${tabMeta.fileTag}`);
     try { reportWrap.remove(); } catch (e) {}
   },
 
