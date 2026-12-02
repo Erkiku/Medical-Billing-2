@@ -502,25 +502,34 @@ MedHub.api = {
     return { success: true, cloudSynced: Boolean(saved && saved._cloudSynced) };
   },
 
-  _editSessionHash: "",
+  _editSessionScopes: {},
 
-  _getEditSessionKey() {
+  _resolveSecuritySection(section) {
+    const raw = String(section || MedHub.router?.currentPage || MedHub.state?.page || "default")
+      .toLowerCase()
+      .trim();
+    return raw || "default";
+  },
+
+  _getEditSessionKey(section) {
     const scope = (MedHub.state.store?.id || MedHub.state.store?.user_email || MedHub.state.user?.store_id || MedHub.state.user?.email || "default")
       .toString()
       .toLowerCase()
       .trim();
-    return `medhub_edit_unlocked_${scope}`;
+    const sec = this._resolveSecuritySection(section);
+    return `medhub_edit_unlocked_${scope}_${sec}`;
   },
 
-  isEditModeUnlocked() {
+  isEditModeUnlocked(section) {
     const storedHash = this.getEditSecurityHash();
     if (!storedHash) return true;
-    if (this._editSessionHash && this._editSessionHash === storedHash) return true;
+    const sec = this._resolveSecuritySection(section);
+    if (this._editSessionScopes[sec] && this._editSessionScopes[sec] === storedHash) return true;
     try {
       if (typeof sessionStorage !== "undefined") {
-        const sVal = String(sessionStorage.getItem(this._getEditSessionKey()) || "").trim();
+        const sVal = String(sessionStorage.getItem(this._getEditSessionKey(sec)) || "").trim();
         if (sVal && sVal === storedHash) {
-          this._editSessionHash = sVal;
+          this._editSessionScopes[sec] = sVal;
           return true;
         }
       }
@@ -528,38 +537,54 @@ MedHub.api = {
     return false;
   },
 
-  canShowEditControls() {
-    return this.isEditModeUnlocked();
+  canShowEditControls(section) {
+    return this.isEditModeUnlocked(section);
   },
 
-  unlockEditSession(password) {
+  unlockEditSession(password, section) {
     const storedHash = this.getEditSecurityHash();
     if (!storedHash) return true;
     if (!this.verifyEditSecurityPassword(password)) return false;
-    this._editSessionHash = storedHash;
+    const sec = this._resolveSecuritySection(section);
+    this._editSessionScopes[sec] = storedHash;
     try {
       if (typeof sessionStorage !== "undefined") {
-        sessionStorage.setItem(this._getEditSessionKey(), storedHash);
+        sessionStorage.setItem(this._getEditSessionKey(sec), storedHash);
       }
     } catch (e) {}
     return true;
   },
 
-  lockEditSession() {
-    this._editSessionHash = "";
+  lockEditSession(section = null) {
+    if (section) {
+      const sec = this._resolveSecuritySection(section);
+      delete this._editSessionScopes[sec];
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionStorage.removeItem(this._getEditSessionKey(sec));
+        }
+      } catch (e) {}
+      return;
+    }
+    this._editSessionScopes = {};
     try {
       if (typeof sessionStorage !== "undefined") {
-        sessionStorage.removeItem(this._getEditSessionKey());
+        const prefix = `medhub_edit_unlocked_`;
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith(prefix)) sessionStorage.removeItem(k);
+        }
       }
     } catch (e) {}
   },
 
-  async promptUnlockEditMode(actionLabel = "Edit & Stock Options") {
+  async promptUnlockEditMode(actionLabel = "Edit Options", section = null) {
     if (!MedHub.state.store) {
       try { await this.getStoreSettings(); } catch (e) {}
     }
     if (!this.isEditSecurityEnabled()) return true;
-    if (this.isEditModeUnlocked()) return true;
+    const sec = this._resolveSecuritySection(section);
+    if (this.isEditModeUnlocked(sec)) return true;
 
     const entered = await MedHub.prompt(
       `Enter your Store Security Password to unlock "${actionLabel}":`,
@@ -578,22 +603,23 @@ MedHub.api = {
       return false;
     }
 
-    if (!this.unlockEditSession(entered)) {
+    if (!this.unlockEditSession(entered, sec)) {
       MedHub.toast("Incorrect security password. Edit options remain hidden.", "error");
       return false;
     }
 
-    MedHub.toast("Edit options unlocked for this session.", "success");
+    MedHub.toast(`${actionLabel} unlocked for this section.`, "success");
     return true;
   },
 
-  async requireEditSecurityAuth(actionLabel = "Medicine & Stock Changes") {
+  async requireEditSecurityAuth(actionLabel = "Medicine & Stock Changes", section = null) {
     if (!MedHub.state.store) {
       try { await this.getStoreSettings(); } catch (e) {}
     }
     if (!this.isEditSecurityEnabled()) return true;
-    if (this.isEditModeUnlocked()) return true;
-    return await this.promptUnlockEditMode(actionLabel);
+    const sec = this._resolveSecuritySection(section);
+    if (this.isEditModeUnlocked(sec)) return true;
+    return await this.promptUnlockEditMode(actionLabel, sec);
   },
 
   // 1. STORE SETTINGS (Per-Store / Per-User with Supabase & LocalStorage)

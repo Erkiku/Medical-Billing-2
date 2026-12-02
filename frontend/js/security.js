@@ -26,7 +26,7 @@ MedHub.security = {
 
     await MedHub.api.getStoreSettings();
     const isLocked = MedHub.api.isEditSecurityEnabled();
-    const isEditUnlocked = MedHub.api.isEditModeUnlocked();
+    const isEditUnlocked = MedHub.api.isEditModeUnlocked("security");
     const savedQuestion = MedHub.api.getEditSecurityQuestion();
     const hasRecoveryQuestion = MedHub.api.hasEditSecurityQuestion();
     const storeName = this._escapeHtml(MedHub.state.store?.store_name || "Your Medical Store");
@@ -234,13 +234,13 @@ MedHub.security = {
     });
 
     document.getElementById("btn-sec-unlock-edit-now")?.addEventListener("click", async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Edit & Stock Options");
+      const ok = await MedHub.api.promptUnlockEditMode("Security Section", "security");
       if (ok) self.render(container);
     });
 
     document.getElementById("btn-sec-lock-edit-now")?.addEventListener("click", () => {
       MedHub.api.lockEditSession();
-      MedHub.toast("Edit options are now hidden and locked.", "info");
+      MedHub.toast("All edit sections are now hidden and locked.", "info");
       self.render(container);
     });
 

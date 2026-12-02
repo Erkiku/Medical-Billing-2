@@ -16,7 +16,7 @@ MedHub.invoices = {
     const totalSales = this.billsList.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
     const totalDue = this.billsList.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
     const lockActive = MedHub.api.isEditSecurityEnabled();
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("invoices");
 
     container.innerHTML = `
       <div class="invoices-page-wrap">
@@ -120,7 +120,7 @@ MedHub.invoices = {
   },
 
   renderRows() {
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("invoices");
     const list = this.getFilteredBills();
     if (!list.length) {
       return `<tr><td colspan="9" class="table-empty">Koi invoice nahi mila.</td></tr>`;
@@ -218,14 +218,14 @@ MedHub.invoices = {
       MedHub.exportToPdf("printable-bills-table", "Invoices_Report");
     });
 
-    // Unlock / Lock Bill Edit Options
+    // Unlock / Lock Bill Edit Options (scoped strictly to Invoices section)
     container.querySelector("#btn-unlock-invoice-edit")?.addEventListener("click", async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Invoice Edit Option");
+      const ok = await MedHub.api.promptUnlockEditMode("Invoice Edit Option", "invoices");
       if (ok) self.render(container);
     });
 
     container.querySelector("#btn-lock-invoice-edit")?.addEventListener("click", () => {
-      MedHub.api.lockEditSession();
+      MedHub.api.lockEditSession("invoices");
       MedHub.toast("Invoice edit option is now hidden and locked.", "info");
       self.render(container);
     });
@@ -249,7 +249,7 @@ MedHub.invoices = {
         const id = editBtn.dataset.id;
         const bill = self.billsList.find(b => String(b.id) === String(id) || String(b.bill_no) === String(id));
         if (bill) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Edit Invoice #${bill.bill_no}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Edit Invoice #${bill.bill_no}`, "invoices"))) return;
           if (MedHub.billing && typeof MedHub.billing.loadBillForEdit === "function") {
             MedHub.billing.loadBillForEdit(bill);
           } else {
@@ -269,7 +269,7 @@ MedHub.invoices = {
           MedHub.toast("Invoice delete karne ke liye data nahi mila", "warning");
           return;
         }
-        if (!(await MedHub.api.requireEditSecurityAuth(`Delete Invoice #${bill.bill_no}`))) return;
+        if (!(await MedHub.api.requireEditSecurityAuth(`Delete Invoice #${bill.bill_no}`, "invoices"))) return;
         const okConfirm = await MedHub.confirm(
           `Kya aap Invoice #${bill.bill_no} (${bill.customer_name || "Walk-in Customer"}, ${MedHub.rupee(bill.grand_total)}) ko permanently delete karna chahte hain? Stock automatically restore ho jayega.`,
           { confirmText: "Yes, Delete Bill" }

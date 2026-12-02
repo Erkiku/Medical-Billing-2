@@ -102,7 +102,7 @@ MedHub.dashboard = {
 
     const stats = this.computeStats(medicines, bills, new Date());
     const lockActive = MedHub.api.isEditSecurityEnabled();
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("dashboard");
 
     container.innerHTML = `
       <div class="dashboard-wrap">
@@ -236,13 +236,13 @@ MedHub.dashboard = {
       MedHub.toast("Dashboard stats updated!", "success");
     });
     container.querySelector("#btn-dash-unlock")?.addEventListener("click", async () => {
-      if (await MedHub.api.promptUnlockEditMode("Edit Options")) {
+      if (await MedHub.api.promptUnlockEditMode("Dashboard Edit Options", "dashboard")) {
         this.render(container);
       }
     });
     container.querySelector("#btn-dash-lock")?.addEventListener("click", () => {
-      MedHub.api.lockEditSession();
-      MedHub.toast("Edit options are now hidden and locked.", "info");
+      MedHub.api.lockEditSession("dashboard");
+      MedHub.toast("Dashboard edit mode locked.", "info");
       this.render(container);
     });
     container.querySelector("#btn-dash-pos")?.addEventListener("click", () => {

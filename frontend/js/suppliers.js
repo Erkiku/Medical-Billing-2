@@ -13,7 +13,7 @@ MedHub.suppliers = {
     const totalSuppliers = this.suppliersList.length;
     const totalPayable = this.suppliersList.reduce((sum, s) => sum + (Number(s.balance) || 0), 0);
     const lockActive = MedHub.api.isEditSecurityEnabled();
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("suppliers");
 
     container.innerHTML = `
       <div class="suppliers-page-wrap">
@@ -81,7 +81,7 @@ MedHub.suppliers = {
   },
 
   renderTableRows() {
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("suppliers");
     if (!this.suppliersList.length) {
       return `<tr><td colspan="${canEdit ? 8 : 7}" class="table-empty">Koi supplier nahi mila. ${canEdit ? '"Add New Supplier" par click karein.' : ""}</td></tr>`;
     }
@@ -131,13 +131,13 @@ MedHub.suppliers = {
   bindEvents(container) {
     const self = this;
     container.querySelector("#btn-unlock-sup-edit")?.addEventListener("click", async () => {
-      if (await MedHub.api.promptUnlockEditMode("Suppliers Edit Options")) {
+      if (await MedHub.api.promptUnlockEditMode("Suppliers Edit Options", "suppliers")) {
         self.render(container);
       }
     });
     container.querySelector("#btn-lock-sup-edit")?.addEventListener("click", () => {
-      MedHub.api.lockEditSession();
-      MedHub.toast("Edit options are now hidden and locked.", "info");
+      MedHub.api.lockEditSession("suppliers");
+      MedHub.toast("Suppliers edit options are now hidden and locked.", "info");
       self.render(container);
     });
     container.querySelector("#btn-open-supplier-modal")?.addEventListener("click", () => {
@@ -150,7 +150,7 @@ MedHub.suppliers = {
         const id = editBtn.dataset.id;
         const sup = self.suppliersList.find(s => String(s.id) === String(id));
         if (sup) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Edit supplier ${sup.name}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Edit supplier ${sup.name}`, "suppliers"))) return;
           self.openEditModal(sup);
         }
         return;
@@ -161,7 +161,7 @@ MedHub.suppliers = {
         const id = delBtn.dataset.id;
         const sup = self.suppliersList.find(s => String(s.id) === String(id));
         if (sup) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Delete supplier ${sup.name}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Delete supplier ${sup.name}`, "suppliers"))) return;
           if (await MedHub.confirm(`Kya aap supplier '${sup.name}' ko delete karna chahte hain?`)) {
             const ok = await MedHub.api.deleteSupplier(id);
             if (ok) {

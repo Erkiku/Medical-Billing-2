@@ -23,7 +23,7 @@ MedHub.purchases = {
     const totalPurchases = this.purchasesList.length;
     const totalAmount = this.purchasesList.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0);
     const lockActive = MedHub.api.isEditSecurityEnabled();
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("purchases");
 
     container.innerHTML = `
       <div class="purchases-page-wrap">
@@ -152,7 +152,7 @@ MedHub.purchases = {
 
     // Export Excel
     container.querySelector("#btn-export-purchases")?.addEventListener("click", () => {
-      const unlocked = MedHub.api.canShowEditControls();
+      const unlocked = MedHub.api.canShowEditControls("purchases");
       const data = self.purchasesList.map(p => {
         const row = {
           "Invoice No": p.invoice_no,
@@ -177,14 +177,14 @@ MedHub.purchases = {
       self.openNewPurchaseModal();
     });
 
-    // Unlock / Lock Purchase Edit Options
+    // Unlock / Lock Purchase Edit Options (scoped strictly to Purchases section)
     container.querySelector("#btn-unlock-purchase-edit")?.addEventListener("click", async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Purchase Edit Options");
+      const ok = await MedHub.api.promptUnlockEditMode("Purchase Edit Options", "purchases");
       if (ok) self.render(container);
     });
 
     container.querySelector("#btn-lock-purchase-edit")?.addEventListener("click", () => {
-      MedHub.api.lockEditSession();
+      MedHub.api.lockEditSession("purchases");
       MedHub.toast("Purchase edit options are now hidden and locked.", "info");
       self.render(container);
     });
@@ -206,7 +206,7 @@ MedHub.purchases = {
         const id = editBtn.dataset.id;
         const purchase = self.purchasesList.find(p => String(p.id) === String(id) || String(p.invoice_no) === String(id));
         if (purchase) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Edit Purchase #${purchase.invoice_no}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Edit Purchase #${purchase.invoice_no}`, "purchases"))) return;
           self.openEditPurchaseModal(purchase);
         }
         return;
@@ -217,7 +217,7 @@ MedHub.purchases = {
         const id = deleteBtn.dataset.id;
         const purchase = self.purchasesList.find(p => String(p.id) === String(id) || String(p.invoice_no) === String(id));
         if (purchase) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Delete Purchase #${purchase.invoice_no}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Delete Purchase #${purchase.invoice_no}`, "purchases"))) return;
           if (await MedHub.confirm(`Kya aap Purchase Invoice '${purchase.invoice_no}' ko delete karna chahte hain?`)) {
             const ok = await MedHub.api.deletePurchase(id);
             if (ok) {

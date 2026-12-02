@@ -58,7 +58,7 @@ MedHub.inventory = {
     const expiringSoonCount = this.medicinesList.filter(m => this.isMedicineExpiringSoon(m, 2)).length;
     const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
     const lockActive = MedHub.api.isEditSecurityEnabled();
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("inventory");
 
     container.innerHTML = `
       <div class="inventory-page-wrap">
@@ -209,7 +209,7 @@ MedHub.inventory = {
   },
 
   renderTableRows() {
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("inventory");
     const list = this.getFilteredMedicines();
     if (!list.length) {
       return `<tr><td colspan="${canEdit ? 12 : 11}" class="table-empty">Koi medicine nahi mili. ${canEdit ? "Nayi medicine add karein." : ""}</td></tr>`;
@@ -321,7 +321,7 @@ MedHub.inventory = {
         const id = stockBtn.dataset.id;
         const med = self.medicinesList.find(m => String(m.id) === String(id));
         if (med) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Add stock for ${med.name}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Add stock for ${med.name}`, "inventory"))) return;
           self.openAddStockModal(med);
         }
         return;
@@ -332,7 +332,7 @@ MedHub.inventory = {
         const id = editBtn.dataset.id;
         const med = self.medicinesList.find(m => String(m.id) === String(id));
         if (med) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Edit ${med.name}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Edit ${med.name}`, "inventory"))) return;
           self.openEditMedicineModal(med);
         }
         return;
@@ -343,7 +343,7 @@ MedHub.inventory = {
         const id = deleteBtn.dataset.id;
         const med = self.medicinesList.find(m => String(m.id) === String(id));
         if (med) {
-          if (!(await MedHub.api.requireEditSecurityAuth(`Delete ${med.name}`))) return;
+          if (!(await MedHub.api.requireEditSecurityAuth(`Delete ${med.name}`, "inventory"))) return;
           if (await MedHub.confirm(`Kya aap '${med.name}' ko catalog se delete karna chahte hain?`)) {
             const ok = await MedHub.api.deleteMedicine(id);
             if (ok) {
@@ -389,15 +389,15 @@ MedHub.inventory = {
       self.openAddMedicineModal();
     });
 
-    // Unlock / Lock Edit Options Toggle
+    // Unlock / Lock Edit Options Toggle (scoped strictly to Inventory section)
     container.querySelector("#btn-unlock-edit-mode")?.addEventListener("click", async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Medicines & Stock Edit Options");
+      const ok = await MedHub.api.promptUnlockEditMode("Medicines & Stock Edit Options", "inventory");
       if (ok) self.render(container);
     });
 
     container.querySelector("#btn-lock-edit-mode")?.addEventListener("click", () => {
-      MedHub.api.lockEditSession();
-      MedHub.toast("Edit options are now hidden and locked.", "info");
+      MedHub.api.lockEditSession("inventory");
+      MedHub.toast("Medicines & Stock edit options are now hidden and locked.", "info");
       self.render(container);
     });
   },

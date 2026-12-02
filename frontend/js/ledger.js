@@ -35,7 +35,7 @@ MedHub.ledger = {
     const customers = Object.values(customerMap);
     const totalDueAcrossAll = customers.reduce((sum, c) => sum + c.totalDue, 0);
     const lockActive = MedHub.api.isEditSecurityEnabled();
-    const canEdit = MedHub.api.canShowEditControls();
+    const canEdit = MedHub.api.canShowEditControls("ledger");
 
     container.innerHTML = `
       <div class="ledger-page-wrap">
@@ -119,13 +119,13 @@ MedHub.ledger = {
     `;
 
     container.querySelector("#btn-unlock-ledger-edit")?.addEventListener("click", async () => {
-      if (await MedHub.api.promptUnlockEditMode("Ledger Edit Options")) {
+      if (await MedHub.api.promptUnlockEditMode("Ledger Edit Options", "ledger")) {
         this.render(container);
       }
     });
     container.querySelector("#btn-lock-ledger-edit")?.addEventListener("click", () => {
-      MedHub.api.lockEditSession();
-      MedHub.toast("Edit options are now hidden and locked.", "info");
+      MedHub.api.lockEditSession("ledger");
+      MedHub.toast("Ledger edit options are now hidden and locked.", "info");
       this.render(container);
     });
 
