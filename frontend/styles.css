@@ -1505,6 +1505,27 @@ input[type="number"] {
   gap: 14px;
 }
 
+.dashboard-wrap .stats-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.stat-card.stat-income::before {
+  background: var(--green);
+}
+
+.stat-card.stat-income .stat-value {
+  color: #15803d;
+}
+
+.stat-card.stat-monthly::before {
+  background: var(--blue-primary);
+}
+
+.stat-card.stat-monthly .stat-value {
+  color: #1d4ed8;
+}
+
 .stat-card {
   background: var(--cream-surface);
   border: 1.5px solid var(--cream-border);

@@ -86,13 +86,16 @@ MedHub.api = {
     if (!prefixes.length) {
       this._memCache.clear();
       this._inflightCache.clear();
-      return;
+    } else {
+      for (const k of Array.from(this._memCache.keys())) {
+        if (prefixes.some(p => k.startsWith(p))) this._memCache.delete(k);
+      }
+      for (const k of Array.from(this._inflightCache.keys())) {
+        if (prefixes.some(p => k.startsWith(p))) this._inflightCache.delete(k);
+      }
     }
-    for (const k of Array.from(this._memCache.keys())) {
-      if (prefixes.some(p => k.startsWith(p))) this._memCache.delete(k);
-    }
-    for (const k of Array.from(this._inflightCache.keys())) {
-      if (prefixes.some(p => k.startsWith(p))) this._inflightCache.delete(k);
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("medhub:data_updated", { detail: { prefixes } }));
     }
   },
 
