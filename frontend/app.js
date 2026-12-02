@@ -159,6 +159,9 @@ MedHub.router = {
   navigate(pageId) {
     this.currentPage = pageId;
     MedHub.state.page = pageId;
+    if (MedHub.api && typeof MedHub.api.onEditSecurityPageChange === "function") {
+      MedHub.api.onEditSecurityPageChange(pageId);
+    }
 
     // Update active nav class
     document.querySelectorAll(".nav-item").forEach(btn => {

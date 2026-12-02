@@ -502,7 +502,10 @@ MedHub.api = {
     return { success: true, cloudSynced: Boolean(saved && saved._cloudSynced) };
   },
 
+  EDIT_AWAY_TIMEOUT_MS: 2 * 60 * 1000,
   _editSessionScopes: {},
+  _editSectionLeftAt: {},
+  _editAutoLockTimers: {},
 
   _resolveSecuritySection(section) {
     const raw = String(section || MedHub.router?.currentPage || MedHub.state?.page || "default")
@@ -520,10 +523,131 @@ MedHub.api = {
     return `medhub_edit_unlocked_${scope}_${sec}`;
   },
 
-  isEditModeUnlocked(section) {
+  _getEditSessionPrefix() {
+    const scope = (MedHub.state.store?.id || MedHub.state.store?.user_email || MedHub.state.user?.store_id || MedHub.state.user?.email || "default")
+      .toString()
+      .toLowerCase()
+      .trim();
+    return `medhub_edit_unlocked_${scope}_`;
+  },
+
+  _getSectionLeftAt(sec) {
+    if (this._editSectionLeftAt[sec]) return Number(this._editSectionLeftAt[sec]) || 0;
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        const raw = sessionStorage.getItem(this._getEditSessionKey(sec) + "_left_at");
+        const num = Number(raw || 0);
+        if (num > 0) {
+          this._editSectionLeftAt[sec] = num;
+          return num;
+        }
+      }
+    } catch (e) {}
+    return 0;
+  },
+
+  _setSectionLeftAt(sec, ts) {
+    if (ts && ts > 0) {
+      this._editSectionLeftAt[sec] = ts;
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionStorage.setItem(this._getEditSessionKey(sec) + "_left_at", String(ts));
+        }
+      } catch (e) {}
+    } else {
+      delete this._editSectionLeftAt[sec];
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionStorage.removeItem(this._getEditSessionKey(sec) + "_left_at");
+        }
+      } catch (e) {}
+    }
+  },
+
+  _clearSectionAutoLockTimer(sec) {
+    if (this._editAutoLockTimers[sec]) {
+      try { clearTimeout(this._editAutoLockTimers[sec]); } catch (e) {}
+      delete this._editAutoLockTimers[sec];
+    }
+  },
+
+  _isSectionAwayExpired(sec, nowMs = Date.now()) {
+    const leftAt = this._getSectionLeftAt(sec);
+    if (!leftAt) return false;
+    return (nowMs - leftAt) >= this.EDIT_AWAY_TIMEOUT_MS;
+  },
+
+  _getUnlockedSections() {
+    const set = new Set(Object.keys(this._editSessionScopes || {}));
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        const prefix = this._getEditSessionPrefix();
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith(prefix) && !k.endsWith("_left_at")) {
+            set.add(k.slice(prefix.length));
+          }
+        }
+      }
+    } catch (e) {}
+    return Array.from(set);
+  },
+
+  onEditSecurityPageChange(newPageId, nowMs = Date.now()) {
+    const storedHash = this.getEditSecurityHash();
+    if (!storedHash) return;
+    const activeSec = String(newPageId || "").toLowerCase().trim();
+    const unlockedSecs = this._getUnlockedSections();
+
+    for (const sec of unlockedSecs) {
+      if (sec === "default") continue;
+      if (this._isSectionAwayExpired(sec, nowMs)) {
+        this.lockEditSession(sec);
+        continue;
+      }
+      if (sec === activeSec) {
+        // User returned to this unlocked section before 2 minutes elapsed
+        this._clearSectionAutoLockTimer(sec);
+        this._setSectionLeftAt(sec, 0);
+      } else {
+        // User left this unlocked section -> start 2-minute inactivity countdown if not already running
+        if (!this._getSectionLeftAt(sec)) {
+          this._setSectionLeftAt(sec, nowMs);
+        }
+        if (!this._editAutoLockTimers[sec]) {
+          const remaining = Math.max(0, this.EDIT_AWAY_TIMEOUT_MS - (nowMs - this._getSectionLeftAt(sec)));
+          const timer = setTimeout(() => {
+            delete this._editAutoLockTimers[sec];
+            const curPage = String(MedHub.router?.currentPage || MedHub.state?.page || "").toLowerCase().trim();
+            if (curPage !== sec && this._isSectionAwayExpired(sec, Date.now())) {
+              this.lockEditSession(sec);
+              const labelMap = {
+                inventory: "Medicines & Stock",
+                invoices: "Invoices & Bills",
+                purchases: "Purchases",
+                suppliers: "Suppliers",
+                ledger: "Customers & Ledger",
+                dashboard: "Dashboard",
+                security: "Security"
+              };
+              MedHub.toast && MedHub.toast(`${labelMap[sec] || sec} edit mode auto-locked after 2 min away.`, "info");
+            }
+          }, remaining);
+          if (timer && typeof timer.unref === "function") timer.unref();
+          this._editAutoLockTimers[sec] = timer;
+        }
+      }
+    }
+  },
+
+  isEditModeUnlocked(section, nowMs = Date.now()) {
     const storedHash = this.getEditSecurityHash();
     if (!storedHash) return true;
     const sec = this._resolveSecuritySection(section);
+    if (this._isSectionAwayExpired(sec, nowMs)) {
+      this.lockEditSession(sec);
+      return false;
+    }
     if (this._editSessionScopes[sec] && this._editSessionScopes[sec] === storedHash) return true;
     try {
       if (typeof sessionStorage !== "undefined") {
@@ -546,6 +670,8 @@ MedHub.api = {
     if (!storedHash) return true;
     if (!this.verifyEditSecurityPassword(password)) return false;
     const sec = this._resolveSecuritySection(section);
+    this._clearSectionAutoLockTimer(sec);
+    this._setSectionLeftAt(sec, 0);
     this._editSessionScopes[sec] = storedHash;
     try {
       if (typeof sessionStorage !== "undefined") {
@@ -558,6 +684,8 @@ MedHub.api = {
   lockEditSession(section = null) {
     if (section) {
       const sec = this._resolveSecuritySection(section);
+      this._clearSectionAutoLockTimer(sec);
+      this._setSectionLeftAt(sec, 0);
       delete this._editSessionScopes[sec];
       try {
         if (typeof sessionStorage !== "undefined") {
@@ -566,7 +694,11 @@ MedHub.api = {
       } catch (e) {}
       return;
     }
+    for (const sec of Object.keys(this._editAutoLockTimers || {})) {
+      this._clearSectionAutoLockTimer(sec);
+    }
     this._editSessionScopes = {};
+    this._editSectionLeftAt = {};
     try {
       if (typeof sessionStorage !== "undefined") {
         const prefix = `medhub_edit_unlocked_`;
