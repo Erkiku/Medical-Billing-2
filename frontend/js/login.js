@@ -36,7 +36,7 @@ MedHub.login = {
           <div class="login-teal-top">
             <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
             <div class="template-cross-icon">
-              <img src="images/login-caduceus-logo.png?v=20261203c" alt="MediCare Medical Logo" class="template-login-logo-img" />
+              <img src="images/login-caduceus-logo.png?v=20261203d" alt="MediCare Medical Logo" class="template-login-logo-img" />
             </div>
             ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
           </div>
@@ -109,27 +109,27 @@ MedHub.login = {
         ` : ""}
 
         <div class="template-field-wrap">
-          <label class="template-field-label">${isSuper ? 'Master Admin Username / ID' : 'Username / Login ID'}</label>
+          <label class="template-field-label">${isSuper ? 'Master Admin Username / ID' : 'Username'}</label>
           <input 
             type="text" 
             id="login-email" 
             class="template-field-input" 
             value="${this.tempAuth.username || this.tempAuth.email || ""}" 
-            placeholder="${isSuper ? 'Enter master admin username (e.g. masteradmin)' : 'Enter authorized username'}" 
+            placeholder="${isSuper ? 'Enter master admin username (e.g. masteradmin)' : 'Enter the username'}" 
             required 
             autofocus 
           />
         </div>
 
         <div class="template-field-wrap">
-          <label class="template-field-label">${isSuper ? 'Master Security Key / Password' : 'Password / Security PIN'}</label>
+          <label class="template-field-label">${isSuper ? 'Master Security Key / Password' : 'Password'}</label>
           <div class="template-password-wrap">
             <input 
               type="password" 
               id="login-password" 
               class="template-field-input" 
               value="${this.tempAuth.password || ""}" 
-              placeholder="${isSuper ? 'Enter master admin security key' : 'Enter your security PIN'}" 
+              placeholder="${isSuper ? 'Enter master admin security key' : 'Enter the password'}" 
               required 
             />
             <button type="button" id="btn-toggle-password" class="template-eye-btn" title="View or Hide Password" tabindex="-1">
