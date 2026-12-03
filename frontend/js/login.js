@@ -13,6 +13,7 @@ MedHub.login = {
   portalMode: "store", // "store" (Pharmacist) or "superadmin" (Master Admin)
   isNewStore: false,
   showCloudConfig: false,
+  acceptedTerms: true,
   storeData: null,
   authError: null,
   tempAuth: {
@@ -36,7 +37,7 @@ MedHub.login = {
           <div class="login-teal-top">
             <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
             <div class="template-cross-icon">
-              <img src="images/login-caduceus-logo.png?v=20261203d" alt="MediCare Medical Logo" class="template-login-logo-img" />
+              <img src="images/login-caduceus-logo.png?v=20261203e" alt="MediCare Medical Logo" class="template-login-logo-img" />
             </div>
             ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
           </div>
@@ -150,6 +151,17 @@ MedHub.login = {
           <span>${isSuper ? 'Unlock Master Admin Panel 🛡️' : 'Sign-In'}</span>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
+
+        <!-- TERMS, DATA COLLECTION & SYSTEM WORKING CONSENT -->
+        <div class="login-terms-consent-row" id="login-terms-consent-row">
+          <label class="login-terms-check-label" for="login-accept-terms">
+            <input type="checkbox" id="login-accept-terms" ${this.acceptedTerms !== false ? 'checked' : ''} />
+            <span>I agree to the</span>
+          </label>
+          <button type="button" id="btn-open-login-terms" class="login-terms-link-btn">
+            Terms &amp; Conditions, Data Policy &amp; How It Works
+          </button>
+        </div>
 
         ${(!MedHub.supabaseClient && !isSuper) ? `
           <div style="margin-top: 14px; background: rgba(15, 23, 42, 0.38); border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 10px 12px;">
@@ -321,11 +333,31 @@ MedHub.login = {
         });
       });
 
+      const termsChk = container.querySelector("#login-accept-terms");
+      termsChk?.addEventListener("change", () => {
+        self.acceptedTerms = Boolean(termsChk.checked);
+        container.querySelector("#login-terms-consent-row")?.classList?.remove("terms-error-highlight");
+      });
+
+      container.querySelector("#btn-open-login-terms")?.addEventListener("click", () => {
+        self.openTermsModal(container);
+      });
+
       const step1Form = container.querySelector("#step1-auth-form");
       step1Form?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const userInput = document.getElementById("login-email")?.value.trim();
         const passwordInput = document.getElementById("login-password")?.value || "";
+        const accepted = document.getElementById("login-accept-terms")?.checked !== false;
+
+        if (!accepted) {
+          self.acceptedTerms = false;
+          container.querySelector("#login-terms-consent-row")?.classList?.add("terms-error-highlight");
+          MedHub.toast("Please accept Terms & Conditions, Data Policy & System Working before signing in.", "warning");
+          return;
+        }
+        self.acceptedTerms = true;
+        try { localStorage.setItem("medhub_terms_accepted_at", new Date().toISOString()); } catch (err) {}
 
         if (!userInput || !passwordInput) {
           MedHub.toast("Please enter both username/email and password.", "warning");
@@ -647,5 +679,95 @@ MedHub.login = {
       "success"
     );
     MedHub.router.init();
+  },
+
+  // --------------------------------------------------------------------------
+  // IN-APP MODAL: STORE LOGIN TERMS & CONDITIONS, DATA COLLECTION & WORKFLOW
+  // --------------------------------------------------------------------------
+  openTermsModal(loginContainer) {
+    let wrap = document.getElementById("login-terms-modal-wrap");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "login-terms-modal-wrap";
+      document.body.appendChild(wrap);
+    }
+
+    const closeModal = () => {
+      wrap.innerHTML = "";
+    };
+
+    wrap.innerHTML = `
+      <div class="login-terms-overlay" id="login-terms-overlay" role="dialog" aria-modal="true" aria-labelledby="login-terms-title">
+        <div class="login-terms-dialog">
+          <div class="login-terms-head">
+            <div>
+              <span class="login-terms-pill">STORE LOGIN POLICY • v2.0</span>
+              <h2 id="login-terms-title" class="login-terms-title">Terms &amp; Conditions, Data Collection &amp; How It Works</h2>
+              <p class="login-terms-sub">MediCare Pharma OS — Authorized Medical Store &amp; Pharmacist Operating Agreement</p>
+            </div>
+            <button type="button" class="login-terms-close-x" id="btn-close-terms-x" aria-label="Close">&times;</button>
+          </div>
+
+          <div class="login-terms-body">
+            <div class="login-terms-section">
+              <h3>1. What Data Is Collected Upon Store Login</h3>
+              <ul>
+                <li><strong>Store &amp; Regulatory Profile:</strong> Store Name, Address, City/State/Pincode, Pharmacist In-Charge Name, Contact Number, Email, GSTIN, Drug License Nos. (20B / 21B), FSSAI No., Optional Store Print Logo, and UPI ID (used strictly for official invoices, GST billing &amp; regulatory compliance).</li>
+                <li><strong>Sales, Patient &amp; Doctor Compliance Logs:</strong> Customer/Patient name, mobile &amp; address for digital/printed receipts and Credit (Udhaar) tracking, plus Doctor Name &amp; 10-digit Doctor Phone where required by law for <strong>Schedule H1, G &amp; NRx</strong> medicines.</li>
+                <li><strong>Stock, Batches &amp; Supplier Ledgers:</strong> Medicine catalog, batch numbers, expiry dates, MRP/purchase rates, distributor invoices, and payment balances.</li>
+                <li><strong>Access &amp; Security Metadata:</strong> Assigned login username, role scope (<code>store</code> / <code>superadmin</code>), edit-lock security hash, and last login timestamp for audit traceability.</li>
+              </ul>
+            </div>
+
+            <div class="login-terms-section">
+              <h3>2. Data Privacy, Store Isolation &amp; Local Security</h3>
+              <ul>
+                <li><strong>Per-Store Data Isolation:</strong> Every store signs into its own isolated workspace scoped by <code>store_id</code> so inventory, bills, customer dues, and purchase records remain private to that store.</li>
+                <li><strong>Zero External QR / Console Leaks:</strong> UPI payment QR codes are generated 100% offline inside your browser (no UPI IDs or bill totals are sent to external QR APIs), and sensitive store/customer fields are redacted from browser console logs.</li>
+                <li><strong>Scoped Auto-Locking Edit Protection:</strong> Creating/editing medicines, purchases, or invoices behind Unlock Edit Mode locks only that active section and automatically re-locks after 2 minutes if you navigate elsewhere.</li>
+              </ul>
+            </div>
+
+            <div class="login-terms-section">
+              <h3>3. How MediCare Pharma OS Works Properly</h3>
+              <ol>
+                <li><strong>Sign-In &amp; Store Setup:</strong> Log in with your assigned Store Username &amp; Password. On first setup, verify your Store Name, D.L. (20B/21B), GSTIN, Invoice Terms, and Store Print Logo in <em>Store Settings</em>.</li>
+                <li><strong>Add Purchases &amp; Manage Stock (FEFO):</strong> Record distributor bills or add catalog items using Strip/Pack + Loose Tablet quantities. Expired/near-expiry stock (&le; 2 months), Low Stock (&le; 1 pack), and Out of Stock tabs auto-update and export cleanly to PDF &amp; Excel by selected filter.</li>
+                <li><strong>Fast POS Billing &amp; Print/Save:</strong> Search by name, salt, or company; earliest-expiry batches (FEFO) auto-select first. Choose <em>Save Bill</em> or <em>Save &amp; Print</em> (A5 landscape tax invoice with store logo &amp; offline UPI QR).</li>
+                <li><strong>Live Revenue &amp; Credit Tracking:</strong> Dashboard calculates Daily Income (Today), Monthly Income, Total Revenue, and Customer Credit Dues automatically in real time.</li>
+              </ol>
+            </div>
+
+            <div class="login-terms-section">
+              <h3>4. Store Responsibilities &amp; Acceptable Use</h3>
+              <ul>
+                <li><strong>Credential Security:</strong> Do not share your store login password or Edit Lock PIN with unauthorized persons; all billing &amp; stock modifications under a signed-in session are attributed to that store account.</li>
+                <li><strong>Pharmacy Law Compliance:</strong> The licensed pharmacist/store owner is solely responsible for verifying Drug License details, batch expiry accuracy, GST slabs, and valid medical prescriptions before dispensing Schedule H, H1, G, or NRx drugs.</li>
+                <li><strong>Cloud &amp; Offline Continuity:</strong> Local browser caching keeps POS billing fast during temporary network drops and syncs with the configured Supabase cloud backend; keep cloud credentials valid and avoid clearing site data before pending entries sync.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="login-terms-foot">
+            <button type="button" class="login-terms-btn-secondary" id="btn-close-terms-footer">Close</button>
+            <button type="button" class="login-terms-btn-primary" id="btn-accept-login-terms">I Agree &amp; Continue</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    wrap.querySelector("#btn-close-terms-x")?.addEventListener("click", closeModal);
+    wrap.querySelector("#btn-close-terms-footer")?.addEventListener("click", closeModal);
+    wrap.querySelector("#login-terms-overlay")?.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "login-terms-overlay") closeModal();
+    });
+    wrap.querySelector("#btn-accept-login-terms")?.addEventListener("click", () => {
+      this.acceptedTerms = true;
+      const chk = loginContainer?.querySelector("#login-accept-terms");
+      if (chk) chk.checked = true;
+      loginContainer?.querySelector("#login-terms-consent-row")?.classList?.remove("terms-error-highlight");
+      try { localStorage.setItem("medhub_terms_accepted_at", new Date().toISOString()); } catch (e) {}
+      closeModal();
+    });
   }
 };
