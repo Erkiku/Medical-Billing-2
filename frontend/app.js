@@ -112,6 +112,12 @@ MedHub.router = {
 
           <!-- PAGE CONTENT CONTAINER -->
           <main class="page-container" id="page-content"></main>
+
+          <!-- GLOBAL WORKSPACE COPYRIGHT FOOTER -->
+          <footer class="app-copyright-footer" id="app-copyright-footer">
+            <span>${MedHub.COPYRIGHT_TEXT || "© 2026 MediCare Pharma OS. All Rights Reserved."}</span>
+            <span class="app-copyright-sub">Authorized Pharmacy Management Software • Unauthorized duplication or redistribution prohibited</span>
+          </footer>
         </div>
       </div>
     `;

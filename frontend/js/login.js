@@ -40,7 +40,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261203i" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261203j" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -72,11 +72,12 @@ MedHub.login = {
             `}
           </div>
 
-          <!-- BOTTOM CAROUSEL DOT INDICATOR (EXACT LIKE TEMPLATE) -->
+          <!-- BOTTOM CAROUSEL DOT INDICATOR & COPYRIGHT CLAIM -->
           <div class="login-template-footer">
             <div class="template-carousel-pill">
               <span class="carousel-pill-thumb"></span>
             </div>
+            <span class="login-copyright-text">${MedHub.COPYRIGHT_TEXT || "© 2026 MediCare Pharma OS. All Rights Reserved."}</span>
           </div>
         </div>
       </div>
@@ -755,12 +756,21 @@ MedHub.login = {
                 <li><strong>Pharmacy Law Compliance:</strong> The licensed pharmacist/store owner is solely responsible for verifying Drug License details, batch expiry accuracy, GST slabs, and valid medical prescriptions before dispensing Schedule H, H1, G, or NRx drugs.</li>
                 <li><strong>Cloud &amp; Offline Continuity:</strong> Local browser caching keeps POS billing fast during temporary network drops and syncs with the configured Supabase cloud backend; keep cloud credentials valid and avoid clearing site data before pending entries sync.</li>
               </ul>
+            <div class="login-terms-section">
+              <h3>5. Intellectual Property &amp; Copyright Claim</h3>
+              <ul>
+                <li><strong>Proprietary Software Rights:</strong> <strong>${MedHub.COPYRIGHT_TEXT || "© 2026 MediCare Pharma OS. All Rights Reserved."}</strong></li>
+                <li><strong>Usage Restriction:</strong> Authorized medical stores are granted a non-transferable license solely to operate their pharmacy billing &amp; inventory records. Unauthorized copying, reverse-engineering, redistribution, or resale of this software or UI assets is strictly prohibited.</li>
+              </ul>
             </div>
           </div>
 
-          <div class="login-terms-foot">
-            <button type="button" class="login-terms-btn-secondary" id="btn-close-terms-footer">Close</button>
-            <button type="button" class="login-terms-btn-primary" id="btn-accept-login-terms">I Agree &amp; Continue</button>
+          <div class="login-terms-foot" style="justify-content: space-between; align-items: center;">
+            <span class="modal-copyright-note">${MedHub.COPYRIGHT_TEXT || "© 2026 MediCare Pharma OS. All Rights Reserved."}</span>
+            <div style="display:flex; gap:10px;">
+              <button type="button" class="login-terms-btn-secondary" id="btn-close-terms-footer">Close</button>
+              <button type="button" class="login-terms-btn-primary" id="btn-accept-login-terms">I Agree &amp; Continue</button>
+            </div>
           </div>
         </div>
       </div>
@@ -919,7 +929,8 @@ MedHub.login = {
               </div>
             `}
 
-            <div class="login-terms-foot">
+            <div class="login-terms-foot" style="justify-content: space-between; align-items: center;">
+              <span class="modal-copyright-note">${MedHub.COPYRIGHT_TEXT || "© 2026 MediCare Pharma OS. All Rights Reserved."}</span>
               <button type="button" class="login-terms-btn-secondary" id="btn-close-plans-footer">Close Prototype</button>
             </div>
           </div>

@@ -540,10 +540,14 @@ MedHub.updateUserBadge = function (name, role) {
 };
 
 // WORLD-CLASS MEDICAL OS LOGO EMBLEM & BRAND TYPOGRAPHY (Full-HD Caduceus + MediCare)
+MedHub.COPYRIGHT_YEAR = 2026;
+MedHub.COPYRIGHT_OWNER = "MediCare Pharma OS";
+MedHub.COPYRIGHT_TEXT = "© 2026 MediCare Pharma OS. All Rights Reserved.";
+
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261203i" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261203j" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -905,7 +909,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261203i";
+    return "images/sagar-print-logo.png?v=20261203j";
   }
   return "";
 };

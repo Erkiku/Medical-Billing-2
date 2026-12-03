@@ -904,7 +904,49 @@ input[type="number"] {
 .login-template-footer {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   padding-top: 18px;
+}
+
+.login-copyright-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(219, 234, 254, 0.88);
+  letter-spacing: 0.2px;
+}
+
+.modal-copyright-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.app-copyright-footer {
+  margin-top: auto;
+  padding: 12px 28px;
+  border-top: 1px solid var(--cream-border, #e2e8f0);
+  background: rgba(255, 255, 255, 0.72);
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.app-copyright-sub {
+  color: #64748b;
+  font-weight: 500;
+}
+
+@media print {
+  .app-copyright-footer {
+    display: none !important;
+  }
 }
 
 .template-carousel-pill {
