@@ -70,6 +70,7 @@ MedHub.api = {
   _memCache: new Map(),
   _inflightCache: new Map(),
   _noStoreScopeSet: new Set(),
+  _schemaFlags: {},
   _lastClientRef: null,
 
   _ensureCacheContext() {
@@ -78,6 +79,56 @@ MedHub.api = {
       this._memCache.clear();
       this._inflightCache.clear();
       this._noStoreScopeSet.clear();
+      this._schemaFlags = {};
+    }
+  },
+
+  _isSchemaError(err) {
+    if (!err) return false;
+    const code = String(err.code || "");
+    const status = Number(err.status || 0);
+    const msg = String(err.message || err.details || "").toLowerCase();
+    return (
+      status === 400 ||
+      status === 404 ||
+      code.startsWith("PGRST") ||
+      code === "42703" ||
+      code === "42883" ||
+      msg.includes("column") ||
+      msg.includes("does not exist") ||
+      msg.includes("could not find") ||
+      msg.includes("schema cache")
+    );
+  },
+
+  _syncMedicinesMemCache(list) {
+    if (!Array.isArray(list)) return;
+    this._ensureCacheContext();
+    const storeId = this.getActiveStoreId();
+    const key = `medicines:${storeId || "default"}`;
+    this._memCache.set(key, { ts: Date.now(), data: list });
+    if (MedHub.state) MedHub.state.medicines = list;
+  },
+
+  _syncBillsMemCache(list) {
+    if (!Array.isArray(list)) return;
+    this._ensureCacheContext();
+    const storeId = this.getActiveStoreId();
+    const key = `bills:${storeId || "default"}`;
+    this._memCache.set(key, { ts: Date.now(), data: list });
+  },
+
+  _syncPurchasesMemCache(list) {
+    if (!Array.isArray(list)) return;
+    this._ensureCacheContext();
+    const storeId = this.getActiveStoreId();
+    const key = `purchases:${storeId || "default"}`;
+    this._memCache.set(key, { ts: Date.now(), data: list });
+  },
+
+  _notifyDataUpdated(...prefixes) {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(new CustomEvent("medhub:data_updated", { detail: { prefixes } }));
     }
   },
 
@@ -778,146 +829,153 @@ MedHub.api = {
 
     targetEmail = (targetEmail || "").toLowerCase().trim();
     targetUsername = (targetUsername || "").toLowerCase().trim();
+    const cacheKey = `store_settings:${targetStoreId || ""}:${targetEmail}:${targetUsername}:${allowFallback}`;
 
-    // 1. Check local per-user cache
-    let localStore = null;
-    if (targetEmail) {
-      try {
-        const ls = localStorage.getItem("medhub_store_" + targetEmail);
-        if (ls) localStore = JSON.parse(ls);
-      } catch (e) {}
-    }
-    if (!localStore && targetUsername) {
-      try {
-        const ls = localStorage.getItem("medhub_store_" + targetUsername);
-        if (ls) localStore = JSON.parse(ls);
-      } catch (e) {}
+    if (opts.forceRefresh) {
+      this.invalidateCache("store_settings:");
     }
 
-    if (!MedHub.supabaseClient && typeof MedHub.ensureSupabaseClient === "function") {
-      try { await MedHub.ensureSupabaseClient(); } catch (e) {}
-    }
-
-    // 2. Check Supabase Live Database
-    let cloudStore = null;
-    if (MedHub.supabaseClient) {
-      try {
-        // Resolve missing store_id/email from authorized_users when loading an existing session by username/email
-        if (!targetStoreId && (targetUsername || targetEmail)) {
-          try {
-            const lookupKey = targetUsername || targetEmail;
-            let authRes = await MedHub.supabaseClient
-              .from("authorized_users")
-              .select("username,email,full_name,store_id,store_name")
-              .ilike("username", lookupKey)
-              .limit(1);
-            if ((!authRes.data || !authRes.data.length) && (targetEmail || lookupKey)) {
-              authRes = await MedHub.supabaseClient
-                .from("authorized_users")
-                .select("username,email,full_name,store_id,store_name")
-                .ilike("email", targetEmail || lookupKey)
-                .limit(1);
-            }
-            let au = authRes && Array.isArray(authRes.data) && authRes.data[0];
-            if (!au) {
-              const allAu = await MedHub.supabaseClient
-                .from("authorized_users")
-                .select("username,email,full_name,store_id,store_name")
-                .limit(200);
-              if (allAu && Array.isArray(allAu.data)) {
-                au = allAu.data.find(row => {
-                  const u = String(row.username || "").trim().toLowerCase();
-                  const em = String(row.email || "").trim().toLowerCase();
-                  return (lookupKey && u === lookupKey) || (targetEmail && (u === targetEmail || em === targetEmail));
-                }) || null;
-              }
-            }
-            if (au) {
-              if (au.store_id) targetStoreId = au.store_id;
-              if (au.email && (!targetEmail || !targetEmail.includes("@mededuhub.com"))) {
-                targetEmail = String(au.email).trim().toLowerCase();
-              }
-              if (au.full_name && !targetName) targetName = String(au.full_name).trim();
-            }
-          } catch (e) {}
-        }
-
-        // Priority A: Match by store_id if known
-        if (targetStoreId) {
-          const { data } = await MedHub.supabaseClient
-            .from("store_settings")
-            .select("*")
-            .eq("id", targetStoreId)
-            .limit(1);
-          if (data && data.length) cloudStore = data[0];
-        }
-
-        // Priority B: Match by user_email
-        if (!cloudStore && targetEmail) {
-          const { data } = await MedHub.supabaseClient
-            .from("store_settings")
-            .select("*")
-            .ilike("user_email", targetEmail)
-            .limit(1);
-          if (data && data.length) cloudStore = data[0];
-        }
-
-        // Priority C: Match by username or pharmacist_name
-        if (!cloudStore && (targetUsername || targetName)) {
-          const { data } = await MedHub.supabaseClient
-            .from("store_settings")
-            .select("*")
-            .or(`user_email.ilike.%${targetUsername}%,pharmacist_name.ilike.%${targetName || targetUsername}%`)
-            .limit(1);
-          if (data && data.length) cloudStore = data[0];
-        }
-
-        // Priority D: Fallback to primary store ONLY when allowed or root admin
-        if (!cloudStore && (allowFallback || targetUsername === "admin" || targetEmail === "admin@mededuhub.com")) {
-          const { data } = await MedHub.supabaseClient
-            .from("store_settings")
-            .select("*")
-            .order("id", { ascending: true })
-            .limit(1);
-          if (data && data.length) cloudStore = data[0];
-        }
-      } catch (e) {
-        MedHub.safeWarn && MedHub.safeWarn("Store settings fetch error:");
+    return await this._cachedFetch(cacheKey, 60000, async () => {
+      // 1. Check local per-user cache
+      let localStore = null;
+      if (targetEmail) {
+        try {
+          const ls = localStorage.getItem("medhub_store_" + targetEmail);
+          if (ls) localStore = JSON.parse(ls);
+        } catch (e) {}
       }
-    }
+      if (!localStore && targetUsername) {
+        try {
+          const ls = localStorage.getItem("medhub_store_" + targetUsername);
+          if (ls) localStore = JSON.parse(ls);
+        } catch (e) {}
+      }
 
-    let found = cloudStore || localStore;
-    if (!found && allowFallback) {
-      const all = this._getAllLocalStores();
-      found = all.find(s => 
-        (targetEmail && s.user_email?.toLowerCase() === targetEmail) || 
-        (targetUsername && s.username?.toLowerCase() === targetUsername) ||
-        (targetStoreId && String(s.id) === String(targetStoreId))
-      ) || all[0] || mockStore;
-    }
+      if (!MedHub.supabaseClient && typeof MedHub.ensureSupabaseClient === "function") {
+        try { await MedHub.ensureSupabaseClient(); } catch (e) {}
+      }
 
-    if (found) {
-      found = this._unpackStoreSecurityMeta(found);
-      try {
-        const json = JSON.stringify(found);
-        if (targetEmail) localStorage.setItem("medhub_store_" + targetEmail, json);
-        if (targetUsername) localStorage.setItem("medhub_store_" + targetUsername, json);
-        localStorage.setItem("medhub_store_settings", json);
-        localStorage.setItem("mededuhub_store_settings", json);
-        if (found.id) localStorage.setItem("medhub_store_id", String(found.id));
-        if (found.edit_security_hash) {
-          this._saveLocalSecurityMeta(found, {
-            h: found.edit_security_hash,
-            q: found.edit_security_question || "",
-            a: found.edit_security_answer_hash || ""
-          });
+      // 2. Check Supabase Live Database
+      let cloudStore = null;
+      if (MedHub.supabaseClient) {
+        try {
+          // Resolve missing store_id/email from authorized_users when loading an existing session by username/email
+          if (!targetStoreId && (targetUsername || targetEmail)) {
+            try {
+              const lookupKey = targetUsername || targetEmail;
+              let authRes = await MedHub.supabaseClient
+                .from("authorized_users")
+                .select("username,email,full_name,store_id,store_name")
+                .ilike("username", lookupKey)
+                .limit(1);
+              if ((!authRes.data || !authRes.data.length) && (targetEmail || lookupKey)) {
+                authRes = await MedHub.supabaseClient
+                  .from("authorized_users")
+                  .select("username,email,full_name,store_id,store_name")
+                  .ilike("email", targetEmail || lookupKey)
+                  .limit(1);
+              }
+              let au = authRes && Array.isArray(authRes.data) && authRes.data[0];
+              if (!au) {
+                const allAu = await MedHub.supabaseClient
+                  .from("authorized_users")
+                  .select("username,email,full_name,store_id,store_name")
+                  .limit(200);
+                if (allAu && Array.isArray(allAu.data)) {
+                  au = allAu.data.find(row => {
+                    const u = String(row.username || "").trim().toLowerCase();
+                    const em = String(row.email || "").trim().toLowerCase();
+                    return (lookupKey && u === lookupKey) || (targetEmail && (u === targetEmail || em === targetEmail));
+                  }) || null;
+                }
+              }
+              if (au) {
+                if (au.store_id) targetStoreId = au.store_id;
+                if (au.email && (!targetEmail || !targetEmail.includes("@mededuhub.com"))) {
+                  targetEmail = String(au.email).trim().toLowerCase();
+                }
+                if (au.full_name && !targetName) targetName = String(au.full_name).trim();
+              }
+            } catch (e) {}
+          }
+
+          // Priority A: Match by store_id if known
+          if (targetStoreId) {
+            const { data } = await MedHub.supabaseClient
+              .from("store_settings")
+              .select("*")
+              .eq("id", targetStoreId)
+              .limit(1);
+            if (data && data.length) cloudStore = data[0];
+          }
+
+          // Priority B: Match by user_email
+          if (!cloudStore && targetEmail) {
+            const { data } = await MedHub.supabaseClient
+              .from("store_settings")
+              .select("*")
+              .ilike("user_email", targetEmail)
+              .limit(1);
+            if (data && data.length) cloudStore = data[0];
+          }
+
+          // Priority C: Match by username or pharmacist_name
+          if (!cloudStore && (targetUsername || targetName)) {
+            const { data } = await MedHub.supabaseClient
+              .from("store_settings")
+              .select("*")
+              .or(`user_email.ilike.%${targetUsername}%,pharmacist_name.ilike.%${targetName || targetUsername}%`)
+              .limit(1);
+            if (data && data.length) cloudStore = data[0];
+          }
+
+          // Priority D: Fallback to primary store ONLY when allowed or root admin
+          if (!cloudStore && (allowFallback || targetUsername === "admin" || targetEmail === "admin@mededuhub.com")) {
+            const { data } = await MedHub.supabaseClient
+              .from("store_settings")
+              .select("*")
+              .order("id", { ascending: true })
+              .limit(1);
+            if (data && data.length) cloudStore = data[0];
+          }
+        } catch (e) {
+          MedHub.safeWarn && MedHub.safeWarn("Store settings fetch error:");
         }
-      } catch (e) {}
-      MedHub.state.store = found;
-      return found;
-    }
+      }
 
-    return null;
+      let found = cloudStore || localStore;
+      if (!found && allowFallback) {
+        const all = this._getAllLocalStores();
+        found = all.find(s =>
+          (targetEmail && s.user_email?.toLowerCase() === targetEmail) ||
+          (targetUsername && s.username?.toLowerCase() === targetUsername) ||
+          (targetStoreId && String(s.id) === String(targetStoreId))
+        ) || all[0] || mockStore;
+      }
+
+      if (found) {
+        found = this._unpackStoreSecurityMeta(found);
+        try {
+          const json = JSON.stringify(found);
+          if (targetEmail) localStorage.setItem("medhub_store_" + targetEmail, json);
+          if (targetUsername) localStorage.setItem("medhub_store_" + targetUsername, json);
+          localStorage.setItem("medhub_store_settings", json);
+          localStorage.setItem("mededuhub_store_settings", json);
+          if (found.id) localStorage.setItem("medhub_store_id", String(found.id));
+          if (found.edit_security_hash) {
+            this._saveLocalSecurityMeta(found, {
+              h: found.edit_security_hash,
+              q: found.edit_security_question || "",
+              a: found.edit_security_answer_hash || ""
+            });
+          }
+        } catch (e) {}
+        MedHub.state.store = found;
+        return found;
+      }
+
+      return null;
+    });
   },
 
   async saveStoreSettings(settings, userEmail) {
@@ -1090,6 +1148,7 @@ MedHub.api = {
     } catch (e) {}
     mockStore = merged;
     MedHub.state.store = merged;
+    this.invalidateCache("store_settings:");
 
     return merged;
   },
@@ -2563,6 +2622,7 @@ MedHub.api = {
   },
 
   async createMedicine(medData, initialBatch = null) {
+    this._ensureCacheContext();
     let createdMed = null;
     const storeId = this.getActiveStoreId();
 
@@ -2587,41 +2647,54 @@ MedHub.api = {
         if (medData.purchase_price) payload.purchase_price = Number(medData.purchase_price);
         if (medData.selling_rate) payload.selling_rate = Number(medData.selling_rate);
 
-        let res = await MedHub.supabaseClient
-          .from("medicines")
-          .insert(payload)
-          .select()
-          .single();
-
-        if (res.error) {
-          // Retry without store_id / optional columns in case schema differs
-          const noStorePayload = { ...payload };
-          delete noStorePayload.store_id;
-          res = await MedHub.supabaseClient.from("medicines").insert(noStorePayload).select().single();
-          if (res.error) {
-            res = await MedHub.supabaseClient.from("medicines").insert(basePayload).select().single();
+        const noStorePayload = { ...payload };
+        delete noStorePayload.store_id;
+        const candidates = [];
+        if (storeId) candidates.push({ mode: "full_store", data: payload });
+        candidates.push({ mode: "full_no_store", data: noStorePayload });
+        candidates.push({ mode: "base", data: basePayload });
+        if (this._schemaFlags.medInsertMode) {
+          const mIdx = candidates.findIndex(c => c.mode === this._schemaFlags.medInsertMode);
+          if (mIdx > 0) {
+            const [picked] = candidates.splice(mIdx, 1);
+            candidates.unshift(picked);
           }
+        }
+
+        let res = { data: null, error: null };
+        for (const cand of candidates) {
+          res = await MedHub.supabaseClient.from("medicines").insert(cand.data).select().single();
+          if (!res.error && res.data) {
+            this._schemaFlags.medInsertMode = cand.mode;
+            break;
+          }
+          if (!this._isSchemaError(res.error)) break;
         }
 
         if (!res.error && res.data) {
           createdMed = res.data;
           if (initialBatch && initialBatch.batch_no) {
-            const normExp = this._normalizeDateForPg(initialBatch.expiry_date) || new Date(Date.now() + 365*86400000).toISOString().slice(0, 10);
+            const normExp = this._normalizeDateForPg(initialBatch.expiry_date) || new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+            const rawQty = Math.max(0, Number(initialBatch.quantity) || 0);
             const batchPayload = {
               medicine_id: createdMed.id,
               batch_no: initialBatch.batch_no,
               expiry_date: normExp,
               purchase_price: Number(medData.purchase_price) || 0,
               selling_price: Number(medData.selling_rate) || Number(medData.mrp) || 0,
-              quantity: Math.max(0, Number(initialBatch.quantity) || 0)
+              quantity: this._schemaFlags.batchIntQty && !Number.isInteger(rawQty)
+                ? (rawQty > 0 ? Math.max(1, Math.round(rawQty)) : 0)
+                : rawQty
             };
-            if (storeId) batchPayload.store_id = storeId;
+            if (storeId && !this._schemaFlags.batchInsertNoStore) batchPayload.store_id = storeId;
             let bRes = await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
-            if (bRes.error && batchPayload.store_id) {
+            if (bRes.error && batchPayload.store_id && this._isSchemaError(bRes.error)) {
+              this._schemaFlags.batchInsertNoStore = true;
               delete batchPayload.store_id;
               bRes = await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
             }
             if (bRes.error && !Number.isInteger(batchPayload.quantity)) {
+              this._schemaFlags.batchIntQty = true;
               batchPayload.quantity = batchPayload.quantity > 0 ? Math.max(1, Math.round(batchPayload.quantity)) : 0;
               await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
             }
@@ -2656,6 +2729,7 @@ MedHub.api = {
     const localMeds = this._getLocalMedicines();
     localMeds.unshift(finalMed);
     this._saveLocalMedicines(localMeds);
+    this._syncMedicinesMemCache(localMeds);
 
     if (initialBatch && initialBatch.batch_no) {
       const localBatches = this._getLocalBatches();
@@ -2671,7 +2745,8 @@ MedHub.api = {
       this._saveLocalBatches(localBatches);
     }
 
-    this.invalidateCache("medicines:", "batches:");
+    this._memCache.delete(`batches:${newId}`);
+    this._notifyDataUpdated("medicines:", "batches:");
     return finalMed;
   },
 
@@ -2719,10 +2794,11 @@ MedHub.api = {
         ...(updatedMed || {})
       };
       this._saveLocalMedicines(localMeds);
-      this.invalidateCache("medicines:");
+      this._syncMedicinesMemCache(localMeds);
+      this._notifyDataUpdated("medicines:");
       return localMeds[localIdx];
     }
-    this.invalidateCache("medicines:");
+    this._notifyDataUpdated("medicines:");
     return updatedMed || medData;
   },
 
@@ -2756,6 +2832,7 @@ MedHub.api = {
   },
 
   async addStockBatch(medicineId, batchData) {
+    this._ensureCacheContext();
     const qty = Number(batchData.quantity) || 0;
     const batchNo = (batchData.batch_no || "BT-" + Date.now().toString().slice(-4)).trim();
     const expiry = batchData.expiry_date || "2027-12";
@@ -2764,52 +2841,75 @@ MedHub.api = {
     const selRate = Number(batchData.selling_price) || 0;
     const storeId = this.getActiveStoreId();
 
+    const cloudTasks = [];
     if (MedHub.supabaseClient && medicineId && this._isUuid(String(medicineId))) {
-      try {
-        const { data: existingBatches } = await MedHub.supabaseClient
-          .from("medicine_batches")
-          .select("id, quantity")
-          .eq("medicine_id", medicineId)
-          .eq("batch_no", batchNo)
-          .limit(1);
+      cloudTasks.push((async () => {
+        try {
+          const { data: existingBatches } = await MedHub.supabaseClient
+            .from("medicine_batches")
+            .select("id, quantity")
+            .eq("medicine_id", medicineId)
+            .eq("batch_no", batchNo)
+            .limit(1);
 
-        if (existingBatches && existingBatches.length > 0) {
-          const cur = existingBatches[0];
-          const nextQty = Number(((Number(cur.quantity) || 0) + qty).toFixed(4));
-          const updPayload = {
-            quantity: nextQty,
-            expiry_date: normExp
-          };
-          if (purRate > 0) updPayload.purchase_price = purRate;
-          if (selRate > 0) updPayload.selling_price = selRate;
-          const updRes = await MedHub.supabaseClient.from("medicine_batches").update(updPayload).eq("id", cur.id);
-          if (updRes.error && !Number.isInteger(updPayload.quantity)) {
-            updPayload.quantity = updPayload.quantity > 0 ? Math.max(1, Math.round(updPayload.quantity)) : 0;
-            await MedHub.supabaseClient.from("medicine_batches").update(updPayload).eq("id", cur.id);
+          if (existingBatches && existingBatches.length > 0) {
+            const cur = existingBatches[0];
+            const rawNextQty = Number(((Number(cur.quantity) || 0) + qty).toFixed(4));
+            const updPayload = {
+              quantity: this._schemaFlags.batchIntQty && !Number.isInteger(rawNextQty)
+                ? (rawNextQty > 0 ? Math.max(1, Math.round(rawNextQty)) : 0)
+                : rawNextQty,
+              expiry_date: normExp
+            };
+            if (purRate > 0) updPayload.purchase_price = purRate;
+            if (selRate > 0) updPayload.selling_price = selRate;
+            const updRes = await MedHub.supabaseClient.from("medicine_batches").update(updPayload).eq("id", cur.id);
+            if (updRes.error && !Number.isInteger(updPayload.quantity)) {
+              this._schemaFlags.batchIntQty = true;
+              updPayload.quantity = updPayload.quantity > 0 ? Math.max(1, Math.round(updPayload.quantity)) : 0;
+              await MedHub.supabaseClient.from("medicine_batches").update(updPayload).eq("id", cur.id);
+            }
+          } else {
+            const batchPayload = {
+              medicine_id: medicineId,
+              batch_no: batchNo,
+              expiry_date: normExp,
+              purchase_price: purRate,
+              selling_price: selRate,
+              quantity: this._schemaFlags.batchIntQty && !Number.isInteger(qty)
+                ? (qty > 0 ? Math.max(1, Math.round(qty)) : 0)
+                : qty
+            };
+            if (storeId && !this._schemaFlags.batchInsertNoStore) batchPayload.store_id = storeId;
+            let bRes = await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
+            if (bRes.error && batchPayload.store_id && this._isSchemaError(bRes.error)) {
+              this._schemaFlags.batchInsertNoStore = true;
+              delete batchPayload.store_id;
+              bRes = await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
+            }
+            if (bRes.error && !Number.isInteger(batchPayload.quantity)) {
+              this._schemaFlags.batchIntQty = true;
+              batchPayload.quantity = batchPayload.quantity > 0 ? Math.max(1, Math.round(batchPayload.quantity)) : 0;
+              await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
+            }
           }
-        } else {
-          const batchPayload = {
-            medicine_id: medicineId,
-            batch_no: batchNo,
-            expiry_date: normExp,
-            purchase_price: purRate,
-            selling_price: selRate,
-            quantity: qty
-          };
-          if (storeId) batchPayload.store_id = storeId;
-          let bRes = await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
-          if (bRes.error && batchPayload.store_id) {
-            delete batchPayload.store_id;
-            bRes = await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
-          }
-          if (bRes.error && !Number.isInteger(batchPayload.quantity)) {
-            batchPayload.quantity = batchPayload.quantity > 0 ? Math.max(1, Math.round(batchPayload.quantity)) : 0;
-            await MedHub.supabaseClient.from("medicine_batches").insert(batchPayload);
-          }
+        } catch (e) {
+          MedHub.safeWarn && MedHub.safeWarn("addStockBatch Supabase error:");
         }
-      } catch (e) {
-        MedHub.safeWarn && MedHub.safeWarn("addStockBatch Supabase error:");
+      })());
+
+      const medUpd = {};
+      if (purRate > 0) medUpd.purchase_price = purRate;
+      if (selRate > 0) {
+        medUpd.selling_rate = selRate;
+        medUpd.mrp = Number(batchData.mrp) > 0 ? Number(batchData.mrp) : selRate;
       }
+      if (Object.keys(medUpd).length) {
+        cloudTasks.push(
+          Promise.resolve(MedHub.supabaseClient.from("medicines").update(medUpd).eq("id", medicineId)).catch(() => {})
+        );
+      }
+      await Promise.all(cloudTasks);
     }
 
     const localBatches = this._getLocalBatches();
@@ -2836,21 +2936,10 @@ MedHub.api = {
         med.mrp = Number(batchData.mrp) > 0 ? Number(batchData.mrp) : selRate;
       }
       this._saveLocalMedicines(localMeds);
-      if (MedHub.supabaseClient && medicineId && this._isUuid(String(medicineId))) {
-        try {
-          const medUpd = {};
-          if (purRate > 0) medUpd.purchase_price = purRate;
-          if (selRate > 0) {
-            medUpd.selling_rate = selRate;
-            medUpd.mrp = Number(batchData.mrp) > 0 ? Number(batchData.mrp) : selRate;
-          }
-          if (Object.keys(medUpd).length) {
-            await MedHub.supabaseClient.from("medicines").update(medUpd).eq("id", medicineId);
-          }
-        } catch (e) {}
-      }
+      this._syncMedicinesMemCache(localMeds);
     }
-    this.invalidateCache("medicines:", `batches:${medicineId}`);
+    this._memCache.delete(`batches:${medicineId}`);
+    this._notifyDataUpdated("medicines:", `batches:${medicineId}`);
     return true;
   },
 
@@ -2953,12 +3042,13 @@ MedHub.api = {
           med.nearest_expiry = expPg || patchData.expiry_date;
           if (qty !== undefined) med.available_qty = qty;
         }
-        const reorder = Number(med.reorder_level) || 10;
-        med.status = med.available_qty <= 0 ? "out" : (med.available_qty <= reorder ? "low" : "in");
+        med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
         this._saveLocalMedicines(localMeds);
+        this._syncMedicinesMemCache(localMeds);
       }
     }
-    this.invalidateCache("medicines:", "batches:");
+    if (medicineId) this._memCache.delete(`batches:${medicineId}`);
+    this._notifyDataUpdated("medicines:", "batches:");
     return true;
   },
 
@@ -3152,7 +3242,8 @@ MedHub.api = {
           const upd = {};
           if (name) upd.name = name;
           if (address) upd.address = address;
-          await MedHub.supabaseClient.from("customers").update(upd).eq("id", cust.id);
+          // Non-blocking background refresh of customer metadata so bill insert isn't delayed
+          Promise.resolve(MedHub.supabaseClient.from("customers").update(upd).eq("id", cust.id)).catch(() => {});
         }
         return cust.id;
       }
@@ -3176,11 +3267,13 @@ MedHub.api = {
   },
 
   async createBill(billData) {
+    this._ensureCacheContext();
     let savedBill = null;
     const nowIso = new Date().toISOString();
     const payMode = (billData.payment_mode || "CASH").toUpperCase();
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const storeId = this.getActiveStoreId();
+    const itemsList = Array.isArray(billData.items) ? billData.items : [];
 
     const billMetaJson = JSON.stringify({
       __medhub_bill_meta: true,
@@ -3190,7 +3283,7 @@ MedHub.api = {
       doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
       user_notes: billData.notes || "",
-      items: billData.items || []
+      items: itemsList
     });
 
     if (MedHub.supabaseClient) {
@@ -3219,32 +3312,39 @@ MedHub.api = {
         };
         if (storeId) extendedBillPayload.store_id = storeId;
 
-        let { data: bData, error: bErr } = await MedHub.supabaseClient
-          .from("bills")
-          .insert(extendedBillPayload)
-          .select()
-          .single();
+        const modePayloads = [];
+        if (storeId) modePayloads.push({ mode: "ext_store", payload: extendedBillPayload });
+        const extNoStore = { ...extendedBillPayload };
+        delete extNoStore.store_id;
+        modePayloads.push({ mode: "ext_no_store", payload: extNoStore });
+        if (storeId) modePayloads.push({ mode: "base_store", payload: { ...baseBillPayload, store_id: storeId } });
+        modePayloads.push({ mode: "base", payload: baseBillPayload });
 
-        if (bErr && extendedBillPayload.store_id) {
-          const noStoreExt = { ...extendedBillPayload };
-          delete noStoreExt.store_id;
-          const retryExt = await MedHub.supabaseClient.from("bills").insert(noStoreExt).select().single();
-          bData = retryExt.data;
-          bErr = retryExt.error;
+        // Put previously learned working schema mode first to avoid redundant 400 roundtrips
+        const learnedMode = this._schemaFlags.billsMode;
+        if (learnedMode) {
+          const mIdx = modePayloads.findIndex(x => x.mode === learnedMode);
+          if (mIdx > 0) {
+            const [picked] = modePayloads.splice(mIdx, 1);
+            modePayloads.unshift(picked);
+          }
         }
 
-        if (bErr) {
-          const retryBasePayload = storeId ? { ...baseBillPayload, store_id: storeId } : baseBillPayload;
-          let retry = await MedHub.supabaseClient
+        let bData = null;
+        let bErr = null;
+        for (const candidate of modePayloads) {
+          const res = await MedHub.supabaseClient
             .from("bills")
-            .insert(retryBasePayload)
+            .insert(candidate.payload)
             .select()
             .single();
-          if (retry.error && retryBasePayload.store_id) {
-            retry = await MedHub.supabaseClient.from("bills").insert(baseBillPayload).select().single();
+          bData = res.data;
+          bErr = res.error;
+          if (!bErr && bData) {
+            this._schemaFlags.billsMode = candidate.mode;
+            break;
           }
-          bData = retry.data;
-          bErr = retry.error;
+          if (!this._isSchemaError(bErr)) break;
         }
 
         if (!bErr && bData) {
@@ -3256,10 +3356,14 @@ MedHub.api = {
             notes: billData.notes || ""
           };
 
-          let anyItemFailed = false;
-          for (const item of billData.items) {
+          const baseItems = [];
+          const extItems = [];
+          const batchDeductMap = new Map();
+
+          for (const item of itemsList) {
             const medIdValid = this._isUuid(item.medicine_id) ? item.medicine_id : null;
             const batchIdValid = this._isUuid(item.batch_id) ? item.batch_id : null;
+            const qty = Math.max(1, Number(item.quantity) || 1);
             const expPg = this._normalizeDateForPg(item.expiry_date);
 
             const baseItem = {
@@ -3269,66 +3373,117 @@ MedHub.api = {
               medicine_name: item.name || item.medicine_name || "Medicine",
               batch_no: item.batch_no || "",
               expiry_date: expPg,
-              quantity: Math.max(1, Number(item.quantity) || 1),
+              quantity: qty,
               rate: Number(item.rate) || 0,
               discount: Number(item.discount_percent || item.discount || 0),
               gst_percent: Number(item.gst_percent || 0),
               line_total: Number(item.line_total) || 0
             };
-
             const extItem = {
               ...baseItem,
               pack_size: item.pack_size || "1x10",
               drug_schedule: item.drug_schedule || "General (OTC / Non-Rx)",
               salt_composition: item.salt_composition || null
             };
-
-            const { error: iErr } = await MedHub.supabaseClient.from("bill_items").insert(extItem);
-            if (iErr) {
-              const { error: bItemErr } = await MedHub.supabaseClient.from("bill_items").insert(baseItem);
-              if (bItemErr) anyItemFailed = true;
-            }
+            baseItems.push(baseItem);
+            extItems.push(extItem);
 
             if (batchIdValid) {
-              const { error: rpcErr } = await MedHub.supabaseClient.rpc("decrement_batch_qty", {
-                b_id: batchIdValid,
-                qty: Number(item.quantity) || 1
-              });
-              if (rpcErr) {
-                const { data: curB } = await MedHub.supabaseClient
-                  .from("medicine_batches")
-                  .select("quantity")
-                  .eq("id", batchIdValid)
-                  .maybeSingle();
-                if (curB) {
-                  await MedHub.supabaseClient
-                    .from("medicine_batches")
-                    .update({ quantity: Math.max(0, (Number(curB.quantity) || 0) - (Number(item.quantity) || 1)) })
-                    .eq("id", batchIdValid);
-                }
-              }
+              batchDeductMap.set(batchIdValid, (batchDeductMap.get(batchIdValid) || 0) + qty);
             }
           }
 
-          // If any bill_item insert failed (e.g. non-UUID medicine/batch), persist item backup in bills.notes
+          let anyItemFailed = false;
+          const bulkItemsPromise = (async () => {
+            if (!itemsList.length) return;
+            const useBaseFirst = this._schemaFlags.billItemsBase === true;
+            const firstRes = await MedHub.supabaseClient
+              .from("bill_items")
+              .insert(useBaseFirst ? baseItems : extItems);
+            if (firstRes.error) {
+              if (!useBaseFirst && this._isSchemaError(firstRes.error)) {
+                this._schemaFlags.billItemsBase = true;
+                const retryRes = await MedHub.supabaseClient.from("bill_items").insert(baseItems);
+                if (retryRes.error) anyItemFailed = true;
+              } else {
+                const retryRes = await MedHub.supabaseClient.from("bill_items").insert(baseItems);
+                if (retryRes.error) anyItemFailed = true;
+              }
+            }
+          })();
+
+          const batchPromises = Array.from(batchDeductMap.entries()).map(async ([batchIdValid, qtySum]) => {
+            if (this._schemaFlags.hasDecrementBatchRpc !== false) {
+              const { error: rpcErr } = await MedHub.supabaseClient.rpc("decrement_batch_qty", {
+                b_id: batchIdValid,
+                qty: qtySum
+              });
+              if (!rpcErr) {
+                this._schemaFlags.hasDecrementBatchRpc = true;
+                return;
+              }
+              if (this._isSchemaError(rpcErr)) {
+                this._schemaFlags.hasDecrementBatchRpc = false;
+              }
+            }
+            const { data: curB } = await MedHub.supabaseClient
+              .from("medicine_batches")
+              .select("quantity")
+              .eq("id", batchIdValid)
+              .maybeSingle();
+            if (curB) {
+              await MedHub.supabaseClient
+                .from("medicine_batches")
+                .update({ quantity: Math.max(0, (Number(curB.quantity) || 0) - qtySum) })
+                .eq("id", batchIdValid);
+            }
+          });
+
+          const paymentPromise = Number(billData.paid_amount) > 0
+            ? MedHub.supabaseClient.from("payments").insert({
+                bill_id: savedBill.id,
+                amount: Number(billData.paid_amount),
+                mode: safePayMode
+              })
+            : Promise.resolve();
+
+          await Promise.all([bulkItemsPromise, paymentPromise, ...batchPromises]);
+
+          // If bulk bill_items insert failed, persist item backup in bills.notes
           if (anyItemFailed && bData.notes !== billMetaJson) {
             try {
               await MedHub.supabaseClient.from("bills").update({ notes: billMetaJson }).eq("id", savedBill.id);
             } catch (e) {}
           }
 
-          if (Number(billData.paid_amount) > 0) {
-            await MedHub.supabaseClient.from("payments").insert({
-              bill_id: savedBill.id,
-              amount: Number(billData.paid_amount),
-              mode: safePayMode
-            });
-          }
-          savedBill.items = billData.items;
+          savedBill.items = itemsList;
+          // Immediately update local & in-memory medicines/batches/bills so next UI view is instant
+          const localMeds = this._getLocalMedicines();
+          const localBatches = this._getLocalBatches();
+          itemsList.forEach(it => {
+            const qtyUsed = Number(it.quantity) || 0;
+            const med = localMeds.find(m => String(m.id) === String(it.medicine_id));
+            if (med) {
+              med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - qtyUsed);
+              med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
+            }
+            const b = localBatches.find(bat => String(bat.id) === String(it.batch_id));
+            if (b) {
+              b.quantity = Math.max(0, (Number(b.quantity) || 0) - qtyUsed);
+            }
+            if (it.medicine_id) {
+              this._memCache.delete(`batches:${it.medicine_id}`);
+            }
+          });
+          this._saveLocalMedicines(localMeds);
+          this._saveLocalBatches(localBatches);
+          this._syncMedicinesMemCache(localMeds);
+
           const localList = this._getLocalBills();
           localList.unshift(savedBill);
           this._saveLocalBills(localList);
-          this.invalidateCache("bills:", "medicines:", "batches:");
+          this._syncBillsMemCache(localList);
+          this._notifyDataUpdated("bills:", "medicines:", "batches:");
           return savedBill;
         }
       } catch (e) {
@@ -3359,12 +3514,12 @@ MedHub.api = {
       payment_mode: payMode,
       notes: billData.notes || "",
       is_cancelled: false,
-      items: billData.items
+      items: itemsList
     };
 
     const localMeds = this._getLocalMedicines();
     const localBatches = this._getLocalBatches();
-    billData.items.forEach(it => {
+    itemsList.forEach(it => {
       const med = localMeds.find(m => String(m.id) === String(it.medicine_id));
       if (med) {
         med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - Number(it.quantity));
@@ -3374,17 +3529,21 @@ MedHub.api = {
       if (b) {
         b.quantity = Math.max(0, (Number(b.quantity) || 0) - Number(it.quantity));
       }
+      if (it.medicine_id) this._memCache.delete(`batches:${it.medicine_id}`);
     });
     this._saveLocalMedicines(localMeds);
     this._saveLocalBatches(localBatches);
+    this._syncMedicinesMemCache(localMeds);
 
     localList.unshift(savedBill);
     this._saveLocalBills(localList);
-    this.invalidateCache("bills:", "medicines:", "batches:");
+    this._syncBillsMemCache(localList);
+    this._notifyDataUpdated("bills:", "medicines:", "batches:");
     return savedBill;
   },
 
   async updateBill(billIdOrNo, billData) {
+    this._ensureCacheContext();
     const subtotal = Number(billData.subtotal) || 0;
     const discount = Number(billData.discount) || 0;
     const gstAmount = Number(billData.gst_amount) || 0;
@@ -3446,12 +3605,15 @@ MedHub.api = {
           }))
         };
 
-        const { data: rpcData, error: rpcErr } = await MedHub.supabaseClient.rpc("update_bill", {
-          p_bill_id: billIdOrNo,
-          p_payload: rpcPayload
-        });
+        const { data: rpcData, error: rpcErr } = this._schemaFlags.hasUpdateBillRpc === false
+          ? { data: null, error: { message: "cached-missing-rpc" } }
+          : await MedHub.supabaseClient.rpc("update_bill", {
+              p_bill_id: billIdOrNo,
+              p_payload: rpcPayload
+            });
 
         if (!rpcErr && rpcData) {
+          this._schemaFlags.hasUpdateBillRpc = true;
           const unpackedRpc = this._unpackBillMeta(rpcData);
           updatedCloudBill = {
             ...unpackedRpc,
@@ -3463,33 +3625,52 @@ MedHub.api = {
             items: (unpackedRpc.items && unpackedRpc.items.length) ? unpackedRpc.items : items
           };
         } else {
-          // 2. Graceful REST fallback if RPC migration hasn't been applied yet
-          const { data: oldItems } = await MedHub.supabaseClient
-            .from("bill_items")
-            .select("batch_id, quantity")
-            .eq("bill_id", billIdOrNo);
-
-          if (oldItems && oldItems.length) {
-            for (const oi of oldItems) {
-              if (this._isUuid(oi.batch_id)) {
-                const { data: curB } = await MedHub.supabaseClient
-                  .from("medicine_batches")
-                  .select("quantity")
-                  .eq("id", oi.batch_id)
-                  .maybeSingle();
-                if (curB) {
-                  await MedHub.supabaseClient
-                    .from("medicine_batches")
-                    .update({ quantity: (Number(curB.quantity) || 0) + (Number(oi.quantity) || 0) })
-                    .eq("id", oi.batch_id);
-                }
-              }
-            }
+          if (rpcErr && this._isSchemaError(rpcErr)) {
+            this._schemaFlags.hasUpdateBillRpc = false;
           }
+          // 2. Optimized parallel REST fallback
+          const [{ data: oldItems }, customerId] = await Promise.all([
+            MedHub.supabaseClient
+              .from("bill_items")
+              .select("batch_id, quantity")
+              .eq("bill_id", billIdOrNo),
+            this._upsertCustomerForBill({ ...billData, customer_name: safeCustName })
+          ]);
 
-          await MedHub.supabaseClient.from("bill_items").delete().eq("bill_id", billIdOrNo);
+          // Compute ONE net stock delta per affected batch (restore old - deduct new)
+          const netBatchDelta = new Map();
+          if (Array.isArray(oldItems)) {
+            oldItems.forEach(oi => {
+              if (this._isUuid(oi.batch_id)) {
+                netBatchDelta.set(oi.batch_id, (netBatchDelta.get(oi.batch_id) || 0) + (Number(oi.quantity) || 0));
+              }
+            });
+          }
+          const rowsToInsert = [];
+          items.forEach(it => {
+            const medIdValid = this._isUuid(it.medicine_id) ? it.medicine_id : null;
+            const batchIdValid = this._isUuid(it.batch_id) ? it.batch_id : null;
+            const qty = Math.max(1, Number(it.quantity) || 1);
+            if (batchIdValid) {
+              netBatchDelta.set(batchIdValid, (netBatchDelta.get(batchIdValid) || 0) - qty);
+            }
+            if (medIdValid && batchIdValid) {
+              rowsToInsert.push({
+                bill_id: billIdOrNo,
+                medicine_id: medIdValid,
+                batch_id: batchIdValid,
+                medicine_name: it.medicine_name || it.name || "Medicine",
+                batch_no: it.batch_no || "",
+                expiry_date: this._normalizeDateForPg(it.expiry_date),
+                quantity: qty,
+                rate: Number(it.rate) || 0,
+                discount: Number(it.discount_percent ?? it.discount ?? 0),
+                gst_percent: Number(it.gst_percent) || 0,
+                line_total: Number(it.line_total) || 0
+              });
+            }
+          });
 
-          const customerId = await this._upsertCustomerForBill({ ...billData, customer_name: safeCustName });
           const baseUpd = {
             doctor_name: billData.doctor_name || "",
             doctor_hospital: billData.doctor_hospital || "",
@@ -3510,17 +3691,41 @@ MedHub.api = {
             payment_mode: payMode
           };
 
-          let { error: uErr } = await MedHub.supabaseClient.from("bills").update(extUpd).eq("id", billIdOrNo);
-          if (uErr) {
-            await MedHub.supabaseClient.from("bills").update(baseUpd).eq("id", billIdOrNo);
-          }
+          const updateBillHeaderPromise = (async () => {
+            const useBaseFirst = this._schemaFlags.billsUpdateBase === true;
+            const { error: uErr } = await MedHub.supabaseClient
+              .from("bills")
+              .update(useBaseFirst ? baseUpd : extUpd)
+              .eq("id", billIdOrNo);
+            if (uErr && !useBaseFirst) {
+              if (this._isSchemaError(uErr)) this._schemaFlags.billsUpdateBase = true;
+              await MedHub.supabaseClient.from("bills").update(baseUpd).eq("id", billIdOrNo);
+            }
+          })();
 
-          for (const it of items) {
-            const medIdValid = this._isUuid(it.medicine_id) ? it.medicine_id : null;
-            const batchIdValid = this._isUuid(it.batch_id) ? it.batch_id : null;
-            const qty = Math.max(1, Number(it.quantity) || 1);
+          const replaceItemsPromise = (async () => {
+            await MedHub.supabaseClient.from("bill_items").delete().eq("bill_id", billIdOrNo);
+            if (rowsToInsert.length) {
+              await MedHub.supabaseClient.from("bill_items").insert(rowsToInsert);
+            }
+          })();
 
-            if (batchIdValid) {
+          const reconcilePaymentsPromise = (async () => {
+            await MedHub.supabaseClient.from("payments").delete().eq("bill_id", billIdOrNo);
+            if (paidAmount > 0) {
+              await MedHub.supabaseClient.from("payments").insert({
+                bill_id: billIdOrNo,
+                amount: paidAmount,
+                mode: safePayMode
+              });
+            } else {
+              await MedHub.supabaseClient.from("bills").update({ paid_amount: 0 }).eq("id", billIdOrNo);
+            }
+          })();
+
+          const batchReconcilePromises = Array.from(netBatchDelta.entries())
+            .filter(([, delta]) => Math.abs(delta) > 0.0001)
+            .map(async ([batchIdValid, delta]) => {
               const { data: curB } = await MedHub.supabaseClient
                 .from("medicine_batches")
                 .select("quantity")
@@ -3529,58 +3734,58 @@ MedHub.api = {
               if (curB) {
                 await MedHub.supabaseClient
                   .from("medicine_batches")
-                  .update({ quantity: Math.max(0, (Number(curB.quantity) || 0) - qty) })
+                  .update({ quantity: Math.max(0, Number(((Number(curB.quantity) || 0) + delta).toFixed(4))) })
                   .eq("id", batchIdValid);
               }
-            }
-
-            if (medIdValid && batchIdValid) {
-              await MedHub.supabaseClient.from("bill_items").insert({
-                bill_id: billIdOrNo,
-                medicine_id: medIdValid,
-                batch_id: batchIdValid,
-                medicine_name: it.medicine_name || it.name || "Medicine",
-                batch_no: it.batch_no || "",
-                expiry_date: this._normalizeDateForPg(it.expiry_date),
-                quantity: qty,
-                rate: Number(it.rate) || 0,
-                discount: Number(it.discount_percent ?? it.discount ?? 0),
-                gst_percent: Number(it.gst_percent) || 0,
-                line_total: Number(it.line_total) || 0
-              });
-            }
-          }
-
-          // Reconcile payments so trg_sync_paid updates bills.paid_amount / due_amount / payment_status
-          await MedHub.supabaseClient.from("payments").delete().eq("bill_id", billIdOrNo);
-          if (paidAmount > 0) {
-            await MedHub.supabaseClient.from("payments").insert({
-              bill_id: billIdOrNo,
-              amount: paidAmount,
-              mode: safePayMode
             });
-          } else {
-            await MedHub.supabaseClient.from("bills").update({ paid_amount: 0 }).eq("id", billIdOrNo);
-          }
 
-          const { data: freshBill } = await MedHub.supabaseClient
-            .from("bills")
-            .select("*, bill_items(*), customers(name, mobile, address)")
-            .eq("id", billIdOrNo)
-            .maybeSingle();
+          await Promise.all([
+            updateBillHeaderPromise,
+            replaceItemsPromise,
+            reconcilePaymentsPromise,
+            ...batchReconcilePromises
+          ]);
 
-          if (freshBill) {
-            const unpackedFresh = this._unpackBillMeta(freshBill);
+          const existingLocal = this._getLocalBills().find(b => String(b.id) === String(billIdOrNo) || String(b.bill_no) === String(billIdOrNo));
+          if (existingLocal) {
             updatedCloudBill = {
-              ...unpackedFresh,
-              customer_name: (unpackedFresh.customer_name && unpackedFresh.customer_name !== "Walk-in Customer")
-                ? unpackedFresh.customer_name
-                : safeCustName,
-              customer_mobile: unpackedFresh.customer_mobile || billData.customer_mobile || "",
-              patient_address: unpackedFresh.patient_address || billData.patient_address || "",
-              payment_mode: unpackedFresh.payment_mode || payMode,
-              items: (unpackedFresh.items && unpackedFresh.items.length) ? unpackedFresh.items : items
+              ...existingLocal,
+              customer_name: safeCustName,
+              customer_mobile: billData.customer_mobile || "",
+              patient_address: billData.patient_address || "",
+              doctor_name: billData.doctor_name || "",
+              doctor_phone: String(billData.doctor_phone || "").trim(),
+              doctor_hospital: billData.doctor_hospital || "",
+              subtotal,
+              discount,
+              gst_amount: gstAmount,
+              grand_total: grandTotal,
+              paid_amount: paidAmount,
+              due_amount: dueAmount,
+              payment_status: payStatus,
+              payment_mode: payMode,
+              notes: billData.notes || "",
+              items
             };
+          } else {
+            const { data: freshBill } = await MedHub.supabaseClient
+              .from("bills")
+              .select("*, bill_items(*), customers(name, mobile, address)")
+              .eq("id", billIdOrNo)
+              .maybeSingle();
+            if (freshBill) {
+              const unpackedFresh = this._unpackBillMeta(freshBill);
+              updatedCloudBill = {
+                ...unpackedFresh,
+                customer_name: (unpackedFresh.customer_name && unpackedFresh.customer_name !== "Walk-in Customer")
+                  ? unpackedFresh.customer_name
+                  : safeCustName,
+                customer_mobile: unpackedFresh.customer_mobile || billData.customer_mobile || "",
+                patient_address: unpackedFresh.patient_address || billData.patient_address || "",
+                payment_mode: unpackedFresh.payment_mode || payMode,
+                items: (unpackedFresh.items && unpackedFresh.items.length) ? unpackedFresh.items : items
+              };
+            }
           }
         }
       } catch (e) {
@@ -3588,13 +3793,12 @@ MedHub.api = {
       }
     }
 
-    // Always synchronize local cache (and offline stock quantities)
+    // Always synchronize local cache (and stock quantities) cleanly
     const localList = this._getLocalBills();
     const idx = localList.findIndex(b => String(b.id) === String(billIdOrNo) || String(b.bill_no) === String(billIdOrNo));
     const oldBill = idx >= 0 ? localList[idx] : null;
 
-    if (!updatedCloudBill && oldBill) {
-      // Reconcile local mock stock offline
+    if (oldBill) {
       const localMeds = this._getLocalMedicines();
       const localBatches = this._getLocalBatches();
       (oldBill.items || []).forEach(oi => {
@@ -3602,6 +3806,7 @@ MedHub.api = {
         if (med) med.available_qty = (Number(med.available_qty) || 0) + (Number(oi.quantity) || 0);
         const bat = localBatches.find(b => String(b.id) === String(oi.batch_id));
         if (bat) bat.quantity = (Number(bat.quantity) || 0) + (Number(oi.quantity) || 0);
+        if (oi.medicine_id) this._memCache.delete(`batches:${oi.medicine_id}`);
       });
       items.forEach(ni => {
         const med = localMeds.find(m => String(m.id) === String(ni.medicine_id));
@@ -3611,9 +3816,11 @@ MedHub.api = {
         }
         const bat = localBatches.find(b => String(b.id) === String(ni.batch_id));
         if (bat) bat.quantity = Math.max(0, (Number(bat.quantity) || 0) - (Number(ni.quantity) || 0));
+        if (ni.medicine_id) this._memCache.delete(`batches:${ni.medicine_id}`);
       });
       this._saveLocalMedicines(localMeds);
       this._saveLocalBatches(localBatches);
+      this._syncMedicinesMemCache(localMeds);
     }
 
     const mergedLocal = updatedCloudBill || {
@@ -3642,7 +3849,8 @@ MedHub.api = {
       localList.unshift(mergedLocal);
     }
     this._saveLocalBills(localList);
-    this.invalidateCache("bills:", "medicines:", "batches:");
+    this._syncBillsMemCache(localList);
+    this._notifyDataUpdated("bills:", "medicines:", "batches:");
     return mergedLocal;
   },
 
@@ -3925,11 +4133,24 @@ MedHub.api = {
   },
 
   async inwardStockFromPurchase(items) {
+    this._ensureCacheContext();
     if (!Array.isArray(items) || !items.length) return;
     const localMeds = this._getLocalMedicines();
     const localBatches = this._getLocalBatches();
     const storeId = this.getActiveStoreId();
 
+    const medByName = new Map();
+    localMeds.forEach(m => {
+      if (m && m.name) medByName.set(m.name.toLowerCase(), m);
+    });
+
+    const batchByKey = new Map();
+    localBatches.forEach(b => {
+      if (b && b.medicine_id) batchByKey.set(`${String(b.medicine_id)}|${String(b.batch_no || "")}`, b);
+    });
+
+    const missingNamesSet = new Set();
+    const validEntries = [];
     for (const item of items) {
       const medName = (item.medicine_name || item.name || "").trim();
       if (!medName) continue;
@@ -3937,6 +4158,39 @@ MedHub.api = {
       const freeQty = Math.max(0, Number(item.free_qty) || 0);
       const qty = item.total_stock_packs !== undefined ? Math.max(0, Number(item.total_stock_packs) || 0) : (paidQty + freeQty);
       if (qty <= 0) continue;
+      validEntries.push({ item, medName, qty });
+      if (!medByName.has(medName.toLowerCase())) {
+        missingNamesSet.add(medName);
+      }
+    }
+
+    if (!validEntries.length) return;
+
+    // Fetch missing catalog names concurrently (instead of sequential per-item DB lookup)
+    if (missingNamesSet.size > 0 && MedHub.supabaseClient) {
+      await Promise.all(Array.from(missingNamesSet).map(async (mName) => {
+        try {
+          const { data: cloudMeds } = await MedHub.supabaseClient
+            .from("medicines")
+            .select("*")
+            .ilike("name", mName)
+            .limit(1);
+          if (cloudMeds && cloudMeds.length > 0 && cloudMeds[0].name) {
+            const cm = cloudMeds[0];
+            if (!medByName.has(cm.name.toLowerCase())) {
+              localMeds.push(cm);
+              medByName.set(cm.name.toLowerCase(), cm);
+            }
+          }
+        } catch (e) {}
+      }));
+    }
+
+    const cloudSyncTasks = [];
+    const touchedMedIds = new Set();
+
+    for (const entry of validEntries) {
+      const { item, medName, qty } = entry;
       const rate = Number(item.purchase_rate) || 0;
       const mrp = Number(item.mrp) || rate || 0;
       const gstPct = item.gst_percent !== undefined ? Number(item.gst_percent) : 12;
@@ -3944,25 +4198,7 @@ MedHub.api = {
       const rawExp = item.expiry_date || "2028-12-31";
       const normExp = this._normalizeDateForPg(rawExp) || "2028-12-31";
 
-      // 1. Check if medicine already exists in local catalog or Supabase
-      let existingMed = localMeds.find(
-        m => m.name && m.name.toLowerCase() === medName.toLowerCase()
-      );
-
-      if (!existingMed && MedHub.supabaseClient) {
-        try {
-          const { data: cloudMeds } = await MedHub.supabaseClient
-            .from("medicines")
-            .select("*")
-            .ilike("name", medName)
-            .limit(1);
-          if (cloudMeds && cloudMeds.length > 0) {
-            existingMed = cloudMeds[0];
-            localMeds.push(existingMed);
-          }
-        } catch (e) {}
-      }
-
+      const existingMed = medByName.get(medName.toLowerCase());
       if (existingMed) {
         existingMed.available_qty = (Number(existingMed.available_qty) || 0) + qty;
         existingMed.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(existingMed.available_qty) : (existingMed.available_qty <= 0 ? "out" : (existingMed.available_qty <= 1 ? "low" : "in"));
@@ -3973,30 +4209,33 @@ MedHub.api = {
         }
         if (item.gst_percent !== undefined) existingMed.gst_percent = gstPct;
         if (item.hsn_code) existingMed.hsn_code = item.hsn_code;
+        touchedMedIds.add(String(existingMed.id));
 
-        const existingBatch = localBatches.find(b => String(b.medicine_id) === String(existingMed.id) && b.batch_no === batchNo);
+        const bKey = `${String(existingMed.id)}|${batchNo}`;
+        const existingBatch = batchByKey.get(bKey);
         if (existingBatch) {
           existingBatch.quantity = (Number(existingBatch.quantity) || 0) + qty;
           if (rate > 0) existingBatch.purchase_price = rate;
           if (mrp > 0) existingBatch.selling_price = mrp;
         } else {
-          localBatches.push({
-            id: "b-" + Date.now() + "-" + Math.floor(Math.random() * 100),
+          const nb = {
+            id: "b-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
             medicine_id: existingMed.id,
             batch_no: batchNo,
             expiry_date: normExp,
             purchase_price: rate,
             selling_price: mrp,
             quantity: qty
-          });
+          };
+          localBatches.push(nb);
+          batchByKey.set(bKey, nb);
         }
 
         if (MedHub.supabaseClient && this._isUuid(String(existingMed.id))) {
-          await this._upsertBatchInSupabase(existingMed.id, batchNo, normExp, rate, mrp, qty, storeId);
+          cloudSyncTasks.push(() => this._upsertBatchInSupabase(existingMed.id, batchNo, normExp, rate, mrp, qty, storeId));
         }
       } else {
-        // Create new medicine and batch
-        const newMedId = "med-" + Date.now() + "-" + Math.floor(Math.random() * 100);
+        const newMedId = "med-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
         const inferredCat = typeof MedHub.inferMedicineCategory === "function" ? MedHub.inferMedicineCategory(medName) : "";
         const newMed = {
           id: newMedId,
@@ -4017,52 +4256,65 @@ MedHub.api = {
           nearest_expiry: normExp,
           status: MedHub.computeStockStatus ? MedHub.computeStockStatus(qty) : (qty <= 0 ? "out" : (qty <= 1 ? "low" : "in"))
         };
-
-        if (MedHub.supabaseClient) {
-          try {
-            const medPayload = {
-              name: newMed.name,
-              generic_name: newMed.generic_name,
-              company: newMed.company,
-              category: newMed.category,
-              pack_size: newMed.pack_size,
-              hsn_code: newMed.hsn_code || null,
-              purchase_price: rate,
-              selling_rate: mrp,
-              mrp: newMed.mrp,
-              gst_percent: gstPct,
-              is_active: true
-            };
-            if (storeId) medPayload.store_id = storeId;
-            let res = await MedHub.supabaseClient.from("medicines").insert(medPayload).select().maybeSingle();
-            if (res.error && medPayload.store_id) {
-              delete medPayload.store_id;
-              res = await MedHub.supabaseClient.from("medicines").insert(medPayload).select().maybeSingle();
-            }
-            if (!res.error && res.data && res.data.id) {
-              newMed.id = res.data.id;
-              await this._upsertBatchInSupabase(res.data.id, batchNo, normExp, rate, mrp, qty, storeId);
-            }
-          } catch (e) {}
-        }
-
-        localMeds.push(newMed);
-        localBatches.push({
-          id: "b-" + Date.now() + "-" + Math.floor(Math.random() * 100),
+        const newBatchObj = {
+          id: "b-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
           medicine_id: newMed.id,
           batch_no: batchNo,
           expiry_date: normExp,
           purchase_price: rate,
           selling_price: mrp,
           quantity: qty
-        });
+        };
+
+        localMeds.push(newMed);
+        medByName.set(medName.toLowerCase(), newMed);
+        localBatches.push(newBatchObj);
+        batchByKey.set(`${String(newMed.id)}|${batchNo}`, newBatchObj);
+
+        if (MedHub.supabaseClient) {
+          cloudSyncTasks.push(async () => {
+            try {
+              const medPayload = {
+                name: newMed.name,
+                generic_name: newMed.generic_name,
+                company: newMed.company,
+                category: newMed.category,
+                pack_size: newMed.pack_size,
+                hsn_code: newMed.hsn_code || null,
+                purchase_price: rate,
+                selling_rate: mrp,
+                mrp: newMed.mrp,
+                gst_percent: gstPct,
+                is_active: true
+              };
+              if (storeId && !this._schemaFlags.medInsertNoStore) medPayload.store_id = storeId;
+              let res = await MedHub.supabaseClient.from("medicines").insert(medPayload).select().maybeSingle();
+              if (res.error && medPayload.store_id && this._isSchemaError(res.error)) {
+                this._schemaFlags.medInsertNoStore = true;
+                delete medPayload.store_id;
+                res = await MedHub.supabaseClient.from("medicines").insert(medPayload).select().maybeSingle();
+              }
+              if (!res.error && res.data && res.data.id) {
+                newMed.id = res.data.id;
+                newBatchObj.medicine_id = res.data.id;
+                await this._upsertBatchInSupabase(res.data.id, batchNo, normExp, rate, mrp, qty, storeId);
+              }
+            } catch (e) {}
+          });
+        }
       }
+    }
+
+    // Run cloud medicine/batch upserts in parallel chunks of 6 instead of slow 1-by-1 sequence
+    for (let i = 0; i < cloudSyncTasks.length; i += 6) {
+      await Promise.all(cloudSyncTasks.slice(i, i + 6).map(fn => fn()));
     }
 
     this._saveLocalMedicines(localMeds);
     this._saveLocalBatches(localBatches);
-    if (MedHub.state) MedHub.state.medicines = localMeds;
-    this.invalidateCache("medicines:", "batches:");
+    this._syncMedicinesMemCache(localMeds);
+    touchedMedIds.forEach(mid => this._memCache.delete(`batches:${mid}`));
+    this._notifyDataUpdated("medicines:", "batches:");
   },
 
   _unpackPurchaseMeta(p) {
@@ -4103,6 +4355,9 @@ MedHub.api = {
     if (!MedHub.supabaseClient || !this._isUuid(String(purchaseId)) || !Array.isArray(items)) return;
     try {
       await MedHub.supabaseClient.from("purchase_items").delete().eq("purchase_id", purchaseId);
+      if (!items.length) return;
+      const baseItems = [];
+      const extItems = [];
       for (const it of items) {
         const baseItem = {
           purchase_id: purchaseId,
@@ -4125,10 +4380,17 @@ MedHub.api = {
           gst_amount: Number(it.gst_amount) || 0
         };
         if (storeId) extItem.store_id = storeId;
-        const { error: iErr } = await MedHub.supabaseClient.from("purchase_items").insert(extItem);
-        if (iErr) {
-          await MedHub.supabaseClient.from("purchase_items").insert(baseItem);
-        }
+        baseItems.push(baseItem);
+        extItems.push(extItem);
+      }
+
+      const useBaseFirst = this._schemaFlags.purchaseItemsBase === true;
+      const { error: iErr } = await MedHub.supabaseClient
+        .from("purchase_items")
+        .insert(useBaseFirst ? baseItems : extItems);
+      if (iErr && !useBaseFirst) {
+        if (this._isSchemaError(iErr)) this._schemaFlags.purchaseItemsBase = true;
+        await MedHub.supabaseClient.from("purchase_items").insert(baseItems);
       }
     } catch (e) {
       MedHub.safeWarn && MedHub.safeWarn("purchase_items sync warn:");
@@ -4188,6 +4450,7 @@ MedHub.api = {
   },
 
   async createPurchase(purchaseData) {
+    this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const newPur = {
       id: "pur-" + Date.now(),
@@ -4229,14 +4492,17 @@ MedHub.api = {
     };
     if (storeId) extPayload.store_id = storeId;
 
+    let insertedId = null;
     if (MedHub.supabaseClient) {
       try {
+        const useCompatFirst = this._schemaFlags.purchasesCompat === true;
         let res = await MedHub.supabaseClient
           .from("purchases")
-          .insert(extPayload)
+          .insert(useCompatFirst ? compatPayload : extPayload)
           .select()
           .maybeSingle();
-        if (res.error) {
+        if (res.error && !useCompatFirst) {
+          if (this._isSchemaError(res.error)) this._schemaFlags.purchasesCompat = true;
           res = await MedHub.supabaseClient
             .from("purchases")
             .insert(compatPayload)
@@ -4245,29 +4511,37 @@ MedHub.api = {
         }
         if (!res.error && res.data && res.data.id) {
           newPur.id = res.data.id;
-          await this._syncPurchaseItemsToSupabase(res.data.id, purchaseData.items || [], storeId);
+          insertedId = res.data.id;
         }
       } catch (e) {
         MedHub.safeWarn && MedHub.safeWarn("createPurchase Supabase error");
       }
     }
 
-    // Save locally without erasing existing purchases!
+    // Run purchase_items sync & inward stock batching concurrently
+    const postTasks = [];
+    if (insertedId) {
+      postTasks.push(this._syncPurchaseItemsToSupabase(insertedId, purchaseData.items || [], storeId));
+    }
+    if (Array.isArray(purchaseData.items) && purchaseData.items.length > 0) {
+      postTasks.push(this.inwardStockFromPurchase(purchaseData.items));
+    }
+    if (postTasks.length) {
+      await Promise.all(postTasks);
+    }
+
+    // Save locally without erasing existing purchases and keep cache warm!
     const current = this._getLocalPurchases();
     current.unshift(newPur);
     this._saveLocalPurchases(current);
     mockPurchases = current;
-
-    // Automatically inward purchased medicines into stock batches
-    if (Array.isArray(purchaseData.items) && purchaseData.items.length > 0) {
-      await this.inwardStockFromPurchase(purchaseData.items);
-    }
-
-    this.invalidateCache("purchases:");
+    this._syncPurchasesMemCache(current);
+    this._notifyDataUpdated("purchases:");
     return newPur;
   },
 
   async updatePurchase(id, updatedData, oldItems = null) {
+    this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const metaBundle = {
       __medhub_meta: true,
@@ -4302,23 +4576,28 @@ MedHub.api = {
       items: metaBundle.items
     };
 
+    const purTasks = [];
     if (MedHub.supabaseClient && id && this._isUuid(String(id))) {
-      try {
-        let res = await MedHub.supabaseClient
-          .from("purchases")
-          .update(extUpdate)
-          .eq("id", id);
-        if (res.error) {
-          await MedHub.supabaseClient
+      purTasks.push((async () => {
+        try {
+          const useCompatFirst = this._schemaFlags.purchasesCompat === true;
+          let res = await MedHub.supabaseClient
             .from("purchases")
-            .update(compatUpdate)
+            .update(useCompatFirst ? compatUpdate : extUpdate)
             .eq("id", id);
+          if (res.error && !useCompatFirst) {
+            if (this._isSchemaError(res.error)) this._schemaFlags.purchasesCompat = true;
+            await MedHub.supabaseClient
+              .from("purchases")
+              .update(compatUpdate)
+              .eq("id", id);
+          }
+        } catch (e) {
+          MedHub.safeWarn && MedHub.safeWarn("updatePurchase Supabase error:");
         }
-        if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
-          await this._syncPurchaseItemsToSupabase(id, updatedData.items, storeId);
-        }
-      } catch (e) {
-        MedHub.safeWarn && MedHub.safeWarn("updatePurchase Supabase error:");
+      })());
+      if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
+        purTasks.push(this._syncPurchaseItemsToSupabase(id, updatedData.items, storeId));
       }
     }
 
@@ -4358,11 +4637,16 @@ MedHub.api = {
         }
       });
       if (deltaItems.length > 0) {
-        await this.inwardStockFromPurchase(deltaItems);
+        purTasks.push(this.inwardStockFromPurchase(deltaItems));
       }
     }
 
-    this.invalidateCache("purchases:");
+    if (purTasks.length) {
+      await Promise.all(purTasks);
+    }
+
+    this._syncPurchasesMemCache(current);
+    this._notifyDataUpdated("purchases:");
     return updatedRecord;
   },
 

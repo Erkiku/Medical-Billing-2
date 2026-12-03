@@ -1043,8 +1043,10 @@ MedHub.inventory = {
       if (saved) {
         MedHub.toast(`Medicine "${name}" successfully catalog me add ho gayi!`, "success");
         closeModal();
-        // Refresh inventory table & KPI stats if on inventory page, and fire callback
-        this.medicinesList = await MedHub.api.getMedicines();
+        // Immediately reflect newly saved medicine from live cache (zero extra network delay)
+        this.medicinesList = (MedHub.state?.medicines && MedHub.state.medicines.length)
+          ? MedHub.state.medicines
+          : await MedHub.api.getMedicines();
         if (document.getElementById("inventory-tbody")) {
           this.updateStatsAndTable();
         }
@@ -1189,7 +1191,9 @@ MedHub.inventory = {
       if (ok) {
         MedHub.toast(`Added ${stockCalc.totalPacks} pack(s) (${stockCalc.totalTablets} ${unitLbl.plural}) to ${med.name}!`, "success");
         closeStockModal();
-        this.medicinesList = await MedHub.api.getMedicines();
+        this.medicinesList = (MedHub.state?.medicines && MedHub.state.medicines.length)
+          ? MedHub.state.medicines
+          : await MedHub.api.getMedicines();
         this.updateStatsAndTable();
       } else {
         MedHub.toast("Stock add karne me samasya aayi", "error");
@@ -1493,42 +1497,48 @@ MedHub.inventory = {
         saveBtn.innerText = "Saving...";
       }
 
-      const updated = await MedHub.api.updateMedicine(med.id, {
-        name,
-        company,
-        generic_name,
-        salt_composition,
-        category,
-        drug_schedule,
-        pack_size,
-        barcode,
-        purchase_price,
-        mrp,
-        selling_rate: mrp,
-        gst_percent,
-        rack_location
-      });
-
       const editBatchNo = document.getElementById("edit-m-batch-no")?.value.trim();
       const editExpiry = MedHub.readMonthYearValue("edit-m-exp");
       const editQtyPackRaw = document.getElementById("edit-m-qty")?.value;
       const editQtyTabsRaw = document.getElementById("edit-m-qty-tabs")?.value;
       const hasQty = (editQtyPackRaw !== undefined && editQtyPackRaw !== "") || (editQtyTabsRaw !== undefined && editQtyTabsRaw !== "");
       const editStockCalc = this.computeStockPacksAndUnits(editQtyPackRaw, editQtyTabsRaw, pack_size);
-      if (MedHub.api.updateMedicineBatch && (editExpiry || hasQty || (editBatchNo && primaryBatch))) {
-        await MedHub.api.updateMedicineBatch(primaryBatch ? primaryBatch.id : null, med.id, {
-          batch_no: editBatchNo || initBatchNo || "BT-01",
-          expiry_date: editExpiry || initExpiry || undefined,
-          quantity: hasQty ? editStockCalc.totalPacks : undefined,
+      const shouldUpdateBatch = Boolean(MedHub.api.updateMedicineBatch && (editExpiry || hasQty || (editBatchNo && primaryBatch)));
+
+      // Run medicine record update & batch stock/expiry update concurrently
+      const [updated] = await Promise.all([
+        MedHub.api.updateMedicine(med.id, {
+          name,
+          company,
+          generic_name,
+          salt_composition,
+          category,
+          drug_schedule,
+          pack_size,
+          barcode,
           purchase_price,
-          selling_price: mrp || med.selling_rate || med.mrp || purchase_price
-        });
-      }
+          mrp,
+          selling_rate: mrp,
+          gst_percent,
+          rack_location
+        }),
+        shouldUpdateBatch
+          ? MedHub.api.updateMedicineBatch(primaryBatch ? primaryBatch.id : null, med.id, {
+              batch_no: editBatchNo || initBatchNo || "BT-01",
+              expiry_date: editExpiry || initExpiry || undefined,
+              quantity: hasQty ? editStockCalc.totalPacks : undefined,
+              purchase_price,
+              selling_price: mrp || med.selling_rate || med.mrp || purchase_price
+            })
+          : Promise.resolve(true)
+      ]);
 
       if (updated) {
         MedHub.toast(`'${name}' updated successfully!`, "success");
         closeEditModal();
-        this.medicinesList = await MedHub.api.getMedicines();
+        this.medicinesList = (MedHub.state?.medicines && MedHub.state.medicines.length)
+          ? MedHub.state.medicines
+          : await MedHub.api.getMedicines();
         this.updateStatsAndTable();
       } else {
         MedHub.toast("Medicine update karne me samasya aayi", "error");

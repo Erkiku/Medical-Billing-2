@@ -1214,22 +1214,36 @@ MedHub.purchases = {
         items: items
       };
 
-      const saved = isEdit
-        ? await MedHub.api.updatePurchase(existingPurchase.id || existingPurchase.invoice_no, purchasePayload, existingItems)
-        : await MedHub.api.createPurchase(purchasePayload);
+      const savePurBtn = document.getElementById("btn-save-pur-modal");
+      const origPurBtnText = savePurBtn ? savePurBtn.textContent : "";
+      if (savePurBtn) {
+        savePurBtn.disabled = true;
+        savePurBtn.textContent = "Saving...";
+      }
 
-      if (saved) {
-        MedHub.toast(
-          isEdit
-            ? `Purchase Invoice "${invoiceNo}" updated successfully!`
-            : `Purchase Invoice "${invoiceNo}" with ${items.length} medicines saved & stock updated!`,
-          "success"
-        );
-        closeModal();
-        self.purchasesList = await MedHub.api.getPurchases();
-        self.render(document.getElementById("page-content"));
-      } else {
-        MedHub.toast(isEdit ? "Purchase update karne me samasya aayi" : "Purchase save karne me samasya aayi", "error");
+      try {
+        const saved = isEdit
+          ? await MedHub.api.updatePurchase(existingPurchase.id || existingPurchase.invoice_no, purchasePayload, existingItems)
+          : await MedHub.api.createPurchase(purchasePayload);
+
+        if (saved) {
+          MedHub.toast(
+            isEdit
+              ? `Purchase Invoice "${invoiceNo}" updated successfully!`
+              : `Purchase Invoice "${invoiceNo}" with ${items.length} medicines saved & stock updated!`,
+            "success"
+          );
+          closeModal();
+          self.purchasesList = await MedHub.api.getPurchases();
+          self.render(document.getElementById("page-content"));
+        } else {
+          MedHub.toast(isEdit ? "Purchase update karne me samasya aayi" : "Purchase save karne me samasya aayi", "error");
+        }
+      } finally {
+        if (savePurBtn) {
+          savePurBtn.disabled = false;
+          if (origPurBtnText) savePurBtn.textContent = origPurBtnText;
+        }
       }
     });
   },

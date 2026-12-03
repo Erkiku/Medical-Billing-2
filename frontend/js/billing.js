@@ -1493,8 +1493,16 @@ MedHub.billing = {
     this._isSubmittingBill = true;
     const saveBtn = document.getElementById("btn-save-print");
     const saveOnlyBtn = document.getElementById("btn-save-only");
-    if (saveBtn) saveBtn.disabled = true;
-    if (saveOnlyBtn) saveOnlyBtn.disabled = true;
+    const origSaveHtml = saveBtn ? saveBtn.innerHTML : "";
+    const origOnlyHtml = saveOnlyBtn ? saveOnlyBtn.innerHTML : "";
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      if (shouldPrint) saveBtn.textContent = "Saving...";
+    }
+    if (saveOnlyBtn) {
+      saveOnlyBtn.disabled = true;
+      if (!shouldPrint) saveOnlyBtn.textContent = "Saving...";
+    }
 
     try {
       const savedBill = editingBill
@@ -1538,8 +1546,14 @@ MedHub.billing = {
       this._isSubmittingBill = false;
       const btnNow = document.getElementById("btn-save-print");
       const btnOnlyNow = document.getElementById("btn-save-only");
-      if (btnNow) btnNow.disabled = MedHub.state.cart.length === 0;
-      if (btnOnlyNow) btnOnlyNow.disabled = MedHub.state.cart.length === 0;
+      if (btnNow) {
+        if (origSaveHtml) btnNow.innerHTML = origSaveHtml;
+        btnNow.disabled = MedHub.state.cart.length === 0;
+      }
+      if (btnOnlyNow) {
+        if (origOnlyHtml) btnOnlyNow.innerHTML = origOnlyHtml;
+        btnOnlyNow.disabled = MedHub.state.cart.length === 0;
+      }
     }
   },
 
