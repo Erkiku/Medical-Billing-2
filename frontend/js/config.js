@@ -21,57 +21,50 @@ MedHub.loadConfig = async function () {
   }
 
   MedHub._configLoadPromise = (async () => {
-    let url = "";
-    let key = "";
-
-    // Priority 1: Fetch from Vercel Serverless Function (/api/config or relative paths)
-    const configEndpoints = ["/api/config", "./api/config", "../api/config"];
-    for (const endpoint of configEndpoints) {
-      try {
-        const res = await fetch(endpoint, { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          const fetchedUrl = data && (data.supabaseUrl || data.SUPABASE_URL || data.NEXT_PUBLIC_SUPABASE_URL || data.VITE_SUPABASE_URL || "");
-          const fetchedKey = data && (data.supabaseAnonKey || data.supabasePublishableKey || data.SUPABASE_ANON_KEY || data.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || data.NEXT_PUBLIC_SUPABASE_ANON_KEY || data.VITE_SUPABASE_ANON_KEY || "");
-          if (fetchedUrl && fetchedKey) {
-            url = String(fetchedUrl).trim();
-            key = String(fetchedKey).trim();
-            try {
-              localStorage.setItem("supabase_url", url);
-              localStorage.setItem("supabase_anon_key", key);
-            } catch (e) {}
-            break;
-          }
-        }
-      } catch (err) {
-        // Expected when running locally without Vercel serverless runtime
-      }
-    }
-
-    // Priority 2: Injected window.__ENV__ (if present)
-    if (!url && window.__ENV__) {
-      url = window.__ENV__.SUPABASE_URL || window.__ENV__.NEXT_PUBLIC_SUPABASE_URL || window.__ENV__.VITE_SUPABASE_URL || "";
-      key = window.__ENV__.SUPABASE_ANON_KEY || window.__ENV__.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || window.__ENV__.NEXT_PUBLIC_SUPABASE_ANON_KEY || window.__ENV__.VITE_SUPABASE_ANON_KEY || "";
-    }
-
-    // Priority 3: LocalStorage fallback (if cached from prior load or set manually)
-    if (!url || !key) {
-      url = url || localStorage.getItem("supabase_url") || localStorage.getItem("NEXT_PUBLIC_SUPABASE_URL") || "";
-      key = key || localStorage.getItem("supabase_anon_key") || localStorage.getItem("supabase_publishable_key") || localStorage.getItem("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") || "";
-    }
-
-    // Priority 4: Public publishable project fallback (for local static servers or deployments without env vars)
-    if (!url || !key) {
-      url = url || MedHub.DEFAULT_SUPABASE_URL;
-      key = key || MedHub.DEFAULT_SUPABASE_PUBLISHABLE_KEY;
-    }
+    // Fast synchronous init from localStorage or public publishable config so boot never stalls on cold /api/config
+    let url = window.__ENV__?.SUPABASE_URL || window.__ENV__?.NEXT_PUBLIC_SUPABASE_URL || window.__ENV__?.VITE_SUPABASE_URL
+      || localStorage.getItem("supabase_url") || localStorage.getItem("NEXT_PUBLIC_SUPABASE_URL") || MedHub.DEFAULT_SUPABASE_URL || "";
+    let key = window.__ENV__?.SUPABASE_ANON_KEY || window.__ENV__?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || window.__ENV__?.NEXT_PUBLIC_SUPABASE_ANON_KEY || window.__ENV__?.VITE_SUPABASE_ANON_KEY
+      || localStorage.getItem("supabase_anon_key") || localStorage.getItem("supabase_publishable_key") || localStorage.getItem("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") || MedHub.DEFAULT_SUPABASE_PUBLISHABLE_KEY || "";
 
     if (url && key) {
       MedHub.supabaseUrl = url;
       MedHub.supabaseAnonKey = key;
       MedHub.initSupabaseClient(url, key);
+    }
+
+    // Background refresh from /api/config (never blocks UI or login startup)
+    const refreshRemoteConfig = async () => {
+      try {
+        const res = await fetch("/api/config", { cache: "no-store" });
+        if (res && res.ok) {
+          const data = await res.json();
+          const fetchedUrl = data && (data.supabaseUrl || data.SUPABASE_URL || data.NEXT_PUBLIC_SUPABASE_URL || data.VITE_SUPABASE_URL || "");
+          const fetchedKey = data && (data.supabaseAnonKey || data.supabasePublishableKey || data.SUPABASE_ANON_KEY || data.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || data.NEXT_PUBLIC_SUPABASE_ANON_KEY || data.VITE_SUPABASE_ANON_KEY || "");
+          if (fetchedUrl && fetchedKey) {
+            const cleanUrl = String(fetchedUrl).trim();
+            const cleanKey = String(fetchedKey).trim();
+            try {
+              localStorage.setItem("supabase_url", cleanUrl);
+              localStorage.setItem("supabase_anon_key", cleanKey);
+            } catch (e) {}
+            if (cleanUrl !== MedHub.supabaseUrl || cleanKey !== MedHub.supabaseAnonKey) {
+              MedHub.supabaseUrl = cleanUrl;
+              MedHub.supabaseAnonKey = cleanKey;
+              MedHub.initSupabaseClient(cleanUrl, cleanKey);
+            }
+          }
+        }
+      } catch (err) {}
+    };
+
+    if (url && key) {
+      refreshRemoteConfig().catch(() => {});
     } else {
-      MedHub.supabaseClient = null;
+      await refreshRemoteConfig();
+    }
+
+    if (!MedHub.supabaseClient) {
       MedHub.isLiveSupabase = false;
       if (MedHub.state) MedHub.state.isLiveSupabase = false;
     }
@@ -550,7 +543,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261203f" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261203g" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -912,7 +905,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261203f";
+    return "images/sagar-print-logo.png?v=20261203g";
   }
   return "";
 };

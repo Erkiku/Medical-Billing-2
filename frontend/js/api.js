@@ -70,8 +70,9 @@ MedHub.api = {
   _memCache: new Map(),
   _inflightCache: new Map(),
   _noStoreScopeSet: new Set(),
+  _customerByMobileCache: new Map(),
   _schemaFlags: {},
-  _lastClientRef: null,
+  _lastClientRef: MedHub.supabaseClient || null,
 
   _ensureCacheContext() {
     if (this._lastClientRef !== MedHub.supabaseClient) {
@@ -79,6 +80,7 @@ MedHub.api = {
       this._memCache.clear();
       this._inflightCache.clear();
       this._noStoreScopeSet.clear();
+      this._customerByMobileCache.clear();
       this._schemaFlags = {};
     }
   },
@@ -134,6 +136,10 @@ MedHub.api = {
 
   async _callMiddleware(section, method = "GET", opts = {}) {
     if (this._skipServerMiddleware) return null;
+    // Fast-path rule: when direct 1-hop Supabase client is live, do NOT route interactive
+    // clicks through a Vercel serverless proxy hop (eliminates 1.5s-3s cold-start + double-hop latency).
+    // Server /api/<section> middleware handles fallback when offline/unconfigured or explicit queue sync.
+    if (MedHub.supabaseClient && !opts.forceServerProxy) return null;
     if (!MedHub.middleware || typeof MedHub.middleware.isServerAvailable !== "function") return null;
     if (!MedHub.middleware.isServerAvailable()) return null;
     const pipe = MedHub.middleware[section];
@@ -162,21 +168,38 @@ MedHub.api = {
   },
 
   async getDashboardSnapshot() {
-    const mwRes = await this._callMiddleware("dashboard", "GET");
-    if (mwRes && Array.isArray(mwRes.medicines) && Array.isArray(mwRes.bills)) {
-      const medicines = this._normalizeMedicines(mwRes.medicines);
-      const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
-      this._saveLocalMedicines(medicines);
-      this._saveLocalBills(bills);
-      this._syncMedicinesMemCache(medicines);
-      this._syncBillsMemCache(bills);
+    const storeId = this.getActiveStoreId();
+    const dashKey = `dashboard:${storeId || "default"}`;
+    const cachedMeds = this._memCache.get(`medicines:${storeId || "default"}`);
+    const cachedBills = this._memCache.get(`bills:${storeId || "default"}`);
+    if (cachedMeds && cachedBills) {
+      // Instant 0ms return; let getMedicines/getBills SWR refresh silently if needed
+      const [medicines, bills] = await Promise.all([this.getMedicines(), this.getBills()]);
       return { medicines, bills };
     }
-    const [medicines, bills] = await Promise.all([this.getMedicines(), this.getBills()]);
-    return { medicines, bills };
+    return await this._cachedFetch(dashKey, 60000, async () => {
+      const mwRes = await this._callMiddleware("dashboard", "GET");
+      if (mwRes && Array.isArray(mwRes.medicines) && Array.isArray(mwRes.bills)) {
+        const medicines = this._normalizeMedicines(mwRes.medicines);
+        const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
+        this._saveLocalMedicines(medicines);
+        this._saveLocalBills(bills);
+        this._syncMedicinesMemCache(medicines);
+        this._syncBillsMemCache(bills);
+        return { medicines, bills };
+      }
+      const [medicines, bills] = await Promise.all([this.getMedicines(), this.getBills()]);
+      return { medicines, bills };
+    });
   },
 
   async getReportsSnapshot() {
+    const storeId = this.getActiveStoreId();
+    const cachedBills = this._memCache.get(`bills:${storeId || "default"}`);
+    if (cachedBills) {
+      const bills = await this.getBills();
+      return { bills };
+    }
     const mwRes = await this._callMiddleware("reports", "GET");
     if (mwRes && Array.isArray(mwRes.bills)) {
       const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
@@ -198,6 +221,12 @@ MedHub.api = {
   },
 
   async getLedgerSnapshot() {
+    const storeId = this.getActiveStoreId();
+    const cachedBills = this._memCache.get(`bills:${storeId || "default"}`);
+    if (cachedBills) {
+      const bills = await this.getBills();
+      return { bills, customers: [] };
+    }
     const mwRes = await this._callMiddleware("ledger", "GET");
     if (mwRes && Array.isArray(mwRes.bills)) {
       const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
@@ -227,12 +256,33 @@ MedHub.api = {
     }
   },
 
-  async _cachedFetch(cacheKey, ttlMs, loaderFn) {
+  async _cachedFetch(cacheKey, ttlMs, loaderFn, swrMs = 240000) {
     this._ensureCacheContext();
     const now = Date.now();
     const cached = this._memCache.get(cacheKey);
-    if (cached && (now - cached.ts) < ttlMs) {
-      return cached.data;
+    if (cached) {
+      const age = now - cached.ts;
+      if (age < ttlMs) {
+        return cached.data;
+      }
+      // Stale-While-Revalidate: return warm snapshot in 0ms and refresh quietly in background
+      if (swrMs > ttlMs && age < swrMs) {
+        if (!this._inflightCache.has(cacheKey)) {
+          const bg = Promise.resolve().then(async () => {
+            try {
+              const fresh = await loaderFn();
+              this._memCache.set(cacheKey, { ts: Date.now(), data: fresh });
+              return fresh;
+            } catch (e) {
+              return cached.data;
+            } finally {
+              this._inflightCache.delete(cacheKey);
+            }
+          });
+          this._inflightCache.set(cacheKey, bg);
+        }
+        return cached.data;
+      }
     }
     if (this._inflightCache.has(cacheKey)) {
       return await this._inflightCache.get(cacheKey);
@@ -913,7 +963,7 @@ MedHub.api = {
       this.invalidateCache("store_settings:");
     }
 
-    return await this._cachedFetch(cacheKey, 60000, async () => {
+    return await this._cachedFetch(cacheKey, 120000, async () => {
       // 1. Check local per-user cache
       let localStore = null;
       if (targetEmail) {
@@ -2544,7 +2594,7 @@ MedHub.api = {
 
   async getMedicines() {
     const storeId = this.getActiveStoreId();
-    return await this._cachedFetch(`medicines:${storeId || "default"}`, 15000, async () => {
+    return await this._cachedFetch(`medicines:${storeId || "default"}`, 60000, async () => {
       let list = null;
       const mwRes = await this._callMiddleware("inventory", "GET");
       if (mwRes && Array.isArray(mwRes.medicines)) {
@@ -2703,7 +2753,7 @@ MedHub.api = {
   },
 
   async getBatches(medicineId) {
-    return await this._cachedFetch(`batches:${medicineId}`, 10000, async () => {
+    return await this._cachedFetch(`batches:${medicineId}`, 60000, async () => {
       if (MedHub.supabaseClient) {
         try {
           const { data, error } = await MedHub.supabaseClient
@@ -3307,7 +3357,7 @@ MedHub.api = {
 
   async getBills() {
     const storeId = this.getActiveStoreId();
-    return await this._cachedFetch(`bills:${storeId || "default"}`, 12000, async () => {
+    return await this._cachedFetch(`bills:${storeId || "default"}`, 60000, async () => {
       const mwRes = await this._callMiddleware("invoices", "GET");
       if (mwRes && Array.isArray(mwRes.bills)) {
         const mapped = mwRes.bills.map(b => this._unpackBillMeta(b));
@@ -3349,6 +3399,17 @@ MedHub.api = {
     const address = (billData.patient_address || "").trim();
     if (!/^[0-9]{10}$/.test(mobile)) return null;
     const storeId = this.getActiveStoreId();
+    const custCacheKey = `${storeId || "default"}:${mobile}`;
+    const cachedCustId = this._customerByMobileCache.get(custCacheKey);
+    if (cachedCustId) {
+      if (name || address) {
+        const upd = {};
+        if (name) upd.name = name;
+        if (address) upd.address = address;
+        Promise.resolve(MedHub.supabaseClient.from("customers").update(upd).eq("id", cachedCustId)).catch(() => {});
+      }
+      return cachedCustId;
+    }
 
     try {
       const { data: custList } = await this._queryByStoreScope((withStore) => {
@@ -3361,6 +3422,7 @@ MedHub.api = {
       const cust = custList && custList[0];
 
       if (cust && cust.id) {
+        this._customerByMobileCache.set(custCacheKey, cust.id);
         if (name || address) {
           const upd = {};
           if (name) upd.name = name;
@@ -3383,7 +3445,10 @@ MedHub.api = {
           delete insPayload.store_id;
           res = await MedHub.supabaseClient.from("customers").insert(insPayload).select("id").maybeSingle();
         }
-        if (res.data) return res.data.id;
+        if (res.data) {
+          this._customerByMobileCache.set(custCacheKey, res.data.id);
+          return res.data.id;
+        }
       }
     } catch (e) {}
     return null;
@@ -4110,7 +4175,7 @@ MedHub.api = {
 
   async getSuppliers() {
     const storeId = this.getActiveStoreId();
-    return await this._cachedFetch(`suppliers:${storeId || "default"}`, 20000, async () => {
+    return await this._cachedFetch(`suppliers:${storeId || "default"}`, 60000, async () => {
       const mwRes = await this._callMiddleware("suppliers", "GET");
       if (mwRes && Array.isArray(mwRes.suppliers)) {
         if (mwRes.suppliers.length > 0 || (storeId && storeId !== 1)) {
@@ -4568,7 +4633,7 @@ MedHub.api = {
 
   async getPurchases() {
     const storeId = this.getActiveStoreId();
-    return await this._cachedFetch(`purchases:${storeId || "default"}`, 15000, async () => {
+    return await this._cachedFetch(`purchases:${storeId || "default"}`, 60000, async () => {
       let cloudData = null;
       const mwRes = await this._callMiddleware("purchases", "GET");
       if (mwRes && Array.isArray(mwRes.purchases)) {

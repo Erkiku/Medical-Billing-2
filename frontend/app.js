@@ -424,6 +424,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (MedHub.api?.syncUnsyncedLocalDataToCloud) {
           await MedHub.api.syncUnsyncedLocalDataToCloud();
         }
+        // Pre-warm core section caches in background so tab switching across every section is instantaneous
+        if (MedHub.api) {
+          Promise.allSettled([
+            MedHub.api.getMedicines?.(),
+            MedHub.api.getBills?.(),
+            MedHub.api.getPurchases?.(),
+            MedHub.api.getSuppliers?.(),
+            MedHub.api.getCategories?.(),
+            MedHub.api.getCompanies?.(),
+            MedHub.api.getDrugSchedules?.()
+          ]).catch(() => {});
+        }
         if (MedHub.api?.getStoreSettings) {
           const freshStore = await MedHub.api.getStoreSettings(MedHub.state.user);
           if (freshStore) {

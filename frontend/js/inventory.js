@@ -45,12 +45,13 @@ MedHub.inventory = {
   },
 
   async render(container) {
-    this.medicinesList = await MedHub.api.getMedicines();
-    await Promise.all([
+    const [medicines] = await Promise.all([
+      MedHub.api.getMedicines(),
       MedHub.api.getCategories(),
       MedHub.api.getCompanies ? MedHub.api.getCompanies() : Promise.resolve(),
       MedHub.api.getDrugSchedules ? MedHub.api.getDrugSchedules() : Promise.resolve()
     ]);
+    this.medicinesList = medicines;
 
     const totalSkus = this.medicinesList.length;
     const lowStockCount = this.medicinesList.filter(m => m.status === "low").length;
