@@ -40,7 +40,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261203h" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261203i" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -103,16 +103,6 @@ MedHub.login = {
           </button>
         </div>
 
-        ${isSuper ? `
-          <div style="background: rgba(15, 23, 42, 0.55); border: 1.5px solid #fbbf24; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 22px;">🛡️</span>
-            <div>
-              <div style="font-size: 12px; font-weight: 800; color: #fbbf24; letter-spacing: 0.5px;">MASTER ADMIN CONTROL ACCESS</div>
-              <div style="font-size: 11px; color: #e2e8f0;">Manage all stores, licenses, status & platform governance</div>
-            </div>
-          </div>
-        ` : ""}
-
         <!-- ERROR BANNER IF UNAUTHORIZED / WRONG CREDENTIALS -->
         ${this.authError ? `
           <div class="template-auth-error">
@@ -163,16 +153,18 @@ MedHub.login = {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
 
-        <!-- TERMS, DATA COLLECTION & SYSTEM WORKING CONSENT -->
-        <div class="login-terms-consent-row" id="login-terms-consent-row">
-          <label class="login-terms-check-label" for="login-accept-terms">
-            <input type="checkbox" id="login-accept-terms" ${this.acceptedTerms !== false ? 'checked' : ''} />
-            <span>I agree to the</span>
-          </label>
-          <button type="button" id="btn-open-login-terms" class="login-terms-link-btn">
-            Terms &amp; Conditions, Data Policy &amp; How It Works
-          </button>
-        </div>
+        <!-- TERMS, DATA COLLECTION & SYSTEM WORKING CONSENT (STORE LOGIN ONLY) -->
+        ${!isSuper ? `
+          <div class="login-terms-consent-row" id="login-terms-consent-row">
+            <label class="login-terms-check-label" for="login-accept-terms">
+              <input type="checkbox" id="login-accept-terms" ${this.acceptedTerms !== false ? 'checked' : ''} />
+              <span>I agree to the</span>
+            </label>
+            <button type="button" id="btn-open-login-terms" class="login-terms-link-btn">
+              Terms &amp; Conditions, Data Policy &amp; How It Works
+            </button>
+          </div>
+        ` : ""}
 
         ${(!MedHub.supabaseClient && !isSuper) ? `
           <div style="margin-top: 14px; background: rgba(15, 23, 42, 0.38); border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 10px 12px;">
@@ -363,16 +355,19 @@ MedHub.login = {
         e.preventDefault();
         const userInput = document.getElementById("login-email")?.value.trim();
         const passwordInput = document.getElementById("login-password")?.value || "";
-        const accepted = document.getElementById("login-accept-terms")?.checked !== false;
+        const isSuperPortal = self.portalMode === "superadmin";
 
-        if (!accepted) {
-          self.acceptedTerms = false;
-          container.querySelector("#login-terms-consent-row")?.classList?.add("terms-error-highlight");
-          MedHub.toast("Please accept Terms & Conditions, Data Policy & System Working before signing in.", "warning");
-          return;
+        if (!isSuperPortal) {
+          const accepted = document.getElementById("login-accept-terms")?.checked !== false;
+          if (!accepted) {
+            self.acceptedTerms = false;
+            container.querySelector("#login-terms-consent-row")?.classList?.add("terms-error-highlight");
+            MedHub.toast("Please accept Terms & Conditions, Data Policy & System Working before signing in.", "warning");
+            return;
+          }
+          self.acceptedTerms = true;
+          try { localStorage.setItem("medhub_terms_accepted_at", new Date().toISOString()); } catch (err) {}
         }
-        self.acceptedTerms = true;
-        try { localStorage.setItem("medhub_terms_accepted_at", new Date().toISOString()); } catch (err) {}
 
         if (!userInput || !passwordInput) {
           MedHub.toast("Please enter both username/email and password.", "warning");
