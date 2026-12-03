@@ -6,7 +6,8 @@ window.MedHub = window.MedHub || {};
 
 MedHub.ledger = {
   async render(container) {
-    const bills = await MedHub.api.getBills();
+    const snap = MedHub.api.getLedgerSnapshot ? await MedHub.api.getLedgerSnapshot() : null;
+    const bills = snap?.bills || await MedHub.api.getBills();
 
     // Group customer balances from bills
     const customerMap = {};

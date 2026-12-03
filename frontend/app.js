@@ -159,6 +159,9 @@ MedHub.router = {
   navigate(pageId) {
     this.currentPage = pageId;
     MedHub.state.page = pageId;
+    if (MedHub.middleware && typeof MedHub.middleware.onRouteEnter === "function") {
+      MedHub.middleware.onRouteEnter(pageId);
+    }
     if (MedHub.api && typeof MedHub.api.onEditSecurityPageChange === "function") {
       MedHub.api.onEditSecurityPageChange(pageId);
     }
@@ -415,6 +418,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (MedHub.state.isAuthenticated && !MedHub.state.isSuperAdmin && MedHub.state.user?.role !== "superadmin") {
     Promise.resolve().then(async () => {
       try {
+        if (MedHub.middleware?.flushPendingOps) {
+          await MedHub.middleware.flushPendingOps();
+        }
         if (MedHub.api?.syncUnsyncedLocalDataToCloud) {
           await MedHub.api.syncUnsyncedLocalDataToCloud();
         }

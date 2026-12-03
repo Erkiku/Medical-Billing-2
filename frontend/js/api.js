@@ -132,6 +132,83 @@ MedHub.api = {
     }
   },
 
+  async _callMiddleware(section, method = "GET", opts = {}) {
+    if (this._skipServerMiddleware) return null;
+    if (!MedHub.middleware || typeof MedHub.middleware.isServerAvailable !== "function") return null;
+    if (!MedHub.middleware.isServerAvailable()) return null;
+    const pipe = MedHub.middleware[section];
+    if (!pipe || typeof pipe.request !== "function") return null;
+    return await pipe.request(method, opts);
+  },
+
+  _normalizeMedicines(rows) {
+    return (Array.isArray(rows) ? rows : []).map(m => {
+      const qty = Number(m.available_qty) || 0;
+      const normMrp = Number(m.mrp) > 0 ? Number(m.mrp) : (Number(m.selling_rate) || 0);
+      const inferredCat = typeof MedHub.inferMedicineCategory === "function" ? MedHub.inferMedicineCategory(m.name) : "";
+      const normCat = (!m.category || (m.category === "Tablet" && inferredCat && inferredCat !== "Tablet"))
+        ? (inferredCat || "Tablet")
+        : m.category;
+      return {
+        ...m,
+        mrp: normMrp,
+        selling_rate: Number(m.selling_rate) > 0 ? Number(m.selling_rate) : normMrp,
+        category: normCat,
+        available_qty: qty,
+        nearest_expiry: m.nearest_expiry || "—",
+        status: MedHub.computeStockStatus ? MedHub.computeStockStatus(qty) : (qty <= 0 ? "out" : (qty <= 1 ? "low" : "in"))
+      };
+    });
+  },
+
+  async getDashboardSnapshot() {
+    const mwRes = await this._callMiddleware("dashboard", "GET");
+    if (mwRes && Array.isArray(mwRes.medicines) && Array.isArray(mwRes.bills)) {
+      const medicines = this._normalizeMedicines(mwRes.medicines);
+      const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
+      this._saveLocalMedicines(medicines);
+      this._saveLocalBills(bills);
+      this._syncMedicinesMemCache(medicines);
+      this._syncBillsMemCache(bills);
+      return { medicines, bills };
+    }
+    const [medicines, bills] = await Promise.all([this.getMedicines(), this.getBills()]);
+    return { medicines, bills };
+  },
+
+  async getReportsSnapshot() {
+    const mwRes = await this._callMiddleware("reports", "GET");
+    if (mwRes && Array.isArray(mwRes.bills)) {
+      const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
+      this._saveLocalBills(bills);
+      this._syncBillsMemCache(bills);
+      if (Array.isArray(mwRes.medicines)) {
+        const meds = this._normalizeMedicines(mwRes.medicines);
+        this._saveLocalMedicines(meds);
+        this._syncMedicinesMemCache(meds);
+      }
+      return {
+        bills,
+        purchases: Array.isArray(mwRes.purchases) ? mwRes.purchases.map(p => this._unpackPurchaseMeta(p)) : [],
+        medicines: Array.isArray(mwRes.medicines) ? mwRes.medicines : []
+      };
+    }
+    const bills = await this.getBills();
+    return { bills };
+  },
+
+  async getLedgerSnapshot() {
+    const mwRes = await this._callMiddleware("ledger", "GET");
+    if (mwRes && Array.isArray(mwRes.bills)) {
+      const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
+      this._saveLocalBills(bills);
+      this._syncBillsMemCache(bills);
+      return { bills, customers: Array.isArray(mwRes.customers) ? mwRes.customers : [] };
+    }
+    const bills = await this.getBills();
+    return { bills, customers: [] };
+  },
+
   invalidateCache(...prefixes) {
     this._ensureCacheContext();
     if (!prefixes.length) {
@@ -518,6 +595,7 @@ MedHub.api = {
       a: nextAnswerHash
     });
     this.lockEditSession();
+    this._callMiddleware("security", "POST", { body: { action: "verify", section: "security" } }).catch(() => {});
     return { success: true, cloudSynced: Boolean(saved && saved._cloudSynced) };
   },
 
@@ -1021,8 +1099,28 @@ MedHub.api = {
     let cloudSynced = false;
     let cloudError = null;
 
-    // Persist to Supabase Database FIRST so merged.id is captured cleanly for local cache
-    if (MedHub.supabaseClient) {
+    // Persist to Supabase via dedicated Settings Middleware first, falling back to direct client
+    const mwSetRes = await this._callMiddleware("settings", "POST", {
+      body: {
+        id: typeof merged.id === "number" ? merged.id : undefined,
+        dbPayload: {
+          ...merged,
+          bill_terms: this._packBillTermsWithSecurity(
+            merged.bill_terms || "",
+            activeSecHash,
+            activeSecQuestion,
+            activeSecAnswerHash,
+            merged.custom_logo_image
+          )
+        }
+      }
+    });
+    if (mwSetRes && mwSetRes.store && mwSetRes.store.id) {
+      merged.id = mwSetRes.store.id;
+      cloudSynced = true;
+    }
+
+    if (!cloudSynced && MedHub.supabaseClient) {
       try {
         const allowedCols = [
           "store_name", "address", "phone", "gstin", "drug_license_no", 
@@ -2448,7 +2546,11 @@ MedHub.api = {
     const storeId = this.getActiveStoreId();
     return await this._cachedFetch(`medicines:${storeId || "default"}`, 15000, async () => {
       let list = null;
-      if (MedHub.supabaseClient) {
+      const mwRes = await this._callMiddleware("inventory", "GET");
+      if (mwRes && Array.isArray(mwRes.medicines)) {
+        list = this._normalizeMedicines(mwRes.medicines);
+      }
+      if (!list && MedHub.supabaseClient) {
         try {
           const applyStore = (q) => {
             if (!storeId) return q;
@@ -2626,7 +2728,14 @@ MedHub.api = {
     let createdMed = null;
     const storeId = this.getActiveStoreId();
 
-    if (MedHub.supabaseClient) {
+    const mwMedRes = await this._callMiddleware("inventory", "POST", {
+      body: { medicine: medData, initialBatch }
+    });
+    if (mwMedRes && mwMedRes.medicine && mwMedRes.medicine.id) {
+      createdMed = mwMedRes.medicine;
+    }
+
+    if (!createdMed && MedHub.supabaseClient) {
       try {
         const basePayload = {
           name: medData.name,
@@ -2841,8 +2950,16 @@ MedHub.api = {
     const selRate = Number(batchData.selling_price) || 0;
     const storeId = this.getActiveStoreId();
 
+    let batchSyncedCloud = false;
+    const mwBatchRes = await this._callMiddleware("inventory", "POST", {
+      body: { action: "add_batch", medicine_id: medicineId, batch: batchData }
+    });
+    if (mwBatchRes && mwBatchRes.added) {
+      batchSyncedCloud = true;
+    }
+
     const cloudTasks = [];
-    if (MedHub.supabaseClient && medicineId && this._isUuid(String(medicineId))) {
+    if (!batchSyncedCloud && MedHub.supabaseClient && medicineId && this._isUuid(String(medicineId))) {
       cloudTasks.push((async () => {
         try {
           const { data: existingBatches } = await MedHub.supabaseClient
@@ -3191,6 +3308,12 @@ MedHub.api = {
   async getBills() {
     const storeId = this.getActiveStoreId();
     return await this._cachedFetch(`bills:${storeId || "default"}`, 12000, async () => {
+      const mwRes = await this._callMiddleware("invoices", "GET");
+      if (mwRes && Array.isArray(mwRes.bills)) {
+        const mapped = mwRes.bills.map(b => this._unpackBillMeta(b));
+        this._saveLocalBills(mapped);
+        return mapped;
+      }
       if (MedHub.supabaseClient) {
         try {
           const applyStore = (q) => {
@@ -3274,6 +3397,38 @@ MedHub.api = {
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const storeId = this.getActiveStoreId();
     const itemsList = Array.isArray(billData.items) ? billData.items : [];
+
+    // Try dedicated /api/billing middleware first when server middleware is available
+    const mwBillRes = await this._callMiddleware("billing", "POST", { body: { bill: billData } });
+    if (mwBillRes && mwBillRes.bill && mwBillRes.bill.id) {
+      savedBill = this._unpackBillMeta(mwBillRes.bill);
+      savedBill.items = itemsList;
+      const localMeds = this._getLocalMedicines();
+      const localBatches = this._getLocalBatches();
+      itemsList.forEach(it => {
+        const qtyUsed = Number(it.quantity) || 0;
+        const med = localMeds.find(m => String(m.id) === String(it.medicine_id));
+        if (med) {
+          med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - qtyUsed);
+          med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
+        }
+        const b = localBatches.find(bat => String(bat.id) === String(it.batch_id));
+        if (b) {
+          b.quantity = Math.max(0, (Number(b.quantity) || 0) - qtyUsed);
+        }
+        if (it.medicine_id) this._memCache.delete(`batches:${it.medicine_id}`);
+      });
+      this._saveLocalMedicines(localMeds);
+      this._saveLocalBatches(localBatches);
+      this._syncMedicinesMemCache(localMeds);
+
+      const localList = this._getLocalBills();
+      localList.unshift(savedBill);
+      this._saveLocalBills(localList);
+      this._syncBillsMemCache(localList);
+      this._notifyDataUpdated("bills:", "medicines:", "batches:");
+      return savedBill;
+    }
 
     const billMetaJson = JSON.stringify({
       __medhub_bill_meta: true,
@@ -3538,6 +3693,9 @@ MedHub.api = {
     localList.unshift(savedBill);
     this._saveLocalBills(localList);
     this._syncBillsMemCache(localList);
+    if (MedHub.middleware && typeof MedHub.middleware.enqueueWrite === "function" && MedHub.supabaseClient) {
+      MedHub.middleware.enqueueWrite("billing", "create_bill", { bill: billData }, savedBill.id);
+    }
     this._notifyDataUpdated("bills:", "medicines:", "batches:");
     return savedBill;
   },
@@ -3953,6 +4111,13 @@ MedHub.api = {
   async getSuppliers() {
     const storeId = this.getActiveStoreId();
     return await this._cachedFetch(`suppliers:${storeId || "default"}`, 20000, async () => {
+      const mwRes = await this._callMiddleware("suppliers", "GET");
+      if (mwRes && Array.isArray(mwRes.suppliers)) {
+        if (mwRes.suppliers.length > 0 || (storeId && storeId !== 1)) {
+          this._saveLocalSuppliers(mwRes.suppliers);
+          return mwRes.suppliers;
+        }
+      }
       if (MedHub.supabaseClient) {
         try {
           const applyStore = (q) => {
@@ -3983,7 +4148,11 @@ MedHub.api = {
   async createSupplier(sup) {
     let created = null;
     const storeId = this.getActiveStoreId();
-    if (MedHub.supabaseClient) {
+    const mwRes = await this._callMiddleware("suppliers", "POST", { body: { supplier: sup } });
+    if (mwRes && mwRes.supplier && mwRes.supplier.id) {
+      created = mwRes.supplier;
+    }
+    if (!created && MedHub.supabaseClient) {
       try {
         const baseSup = {
           name: sup.name,
@@ -4401,7 +4570,11 @@ MedHub.api = {
     const storeId = this.getActiveStoreId();
     return await this._cachedFetch(`purchases:${storeId || "default"}`, 15000, async () => {
       let cloudData = null;
-      if (MedHub.supabaseClient) {
+      const mwRes = await this._callMiddleware("purchases", "GET");
+      if (mwRes && Array.isArray(mwRes.purchases)) {
+        cloudData = mwRes.purchases.map(p => this._unpackPurchaseMeta(p));
+      }
+      if (!cloudData && MedHub.supabaseClient) {
         try {
           const applyStore = (q) => {
             if (!storeId) return q;
@@ -4493,7 +4666,15 @@ MedHub.api = {
     if (storeId) extPayload.store_id = storeId;
 
     let insertedId = null;
-    if (MedHub.supabaseClient) {
+    let handledViaMiddleware = false;
+    const mwPurRes = await this._callMiddleware("purchases", "POST", { body: { purchase: purchaseData } });
+    if (mwPurRes && mwPurRes.purchase && mwPurRes.purchase.id) {
+      newPur.id = mwPurRes.purchase.id;
+      insertedId = mwPurRes.purchase.id;
+      handledViaMiddleware = true;
+    }
+
+    if (!handledViaMiddleware && MedHub.supabaseClient) {
       try {
         const useCompatFirst = this._schemaFlags.purchasesCompat === true;
         let res = await MedHub.supabaseClient
@@ -4520,11 +4701,24 @@ MedHub.api = {
 
     // Run purchase_items sync & inward stock batching concurrently
     const postTasks = [];
-    if (insertedId) {
+    if (!handledViaMiddleware && insertedId) {
       postTasks.push(this._syncPurchaseItemsToSupabase(insertedId, purchaseData.items || [], storeId));
     }
     if (Array.isArray(purchaseData.items) && purchaseData.items.length > 0) {
-      postTasks.push(this.inwardStockFromPurchase(purchaseData.items));
+      if (handledViaMiddleware) {
+        // Server middleware already persisted stock in Supabase; keep local stock updated fast with zero duplicate DB calls
+        const skipPrev = this._skipServerMiddleware;
+        const sbSaved = MedHub.supabaseClient;
+        MedHub.supabaseClient = null;
+        try {
+          await this.inwardStockFromPurchase(purchaseData.items);
+        } finally {
+          MedHub.supabaseClient = sbSaved;
+          this._skipServerMiddleware = skipPrev;
+        }
+      } else {
+        postTasks.push(this.inwardStockFromPurchase(purchaseData.items));
+      }
     }
     if (postTasks.length) {
       await Promise.all(postTasks);
@@ -4535,6 +4729,9 @@ MedHub.api = {
     current.unshift(newPur);
     this._saveLocalPurchases(current);
     mockPurchases = current;
+    if (!handledViaMiddleware && !insertedId && MedHub.middleware?.enqueueWrite && MedHub.supabaseClient) {
+      MedHub.middleware.enqueueWrite("purchases", "create_purchase", { purchase: purchaseData }, newPur.id);
+    }
     this._syncPurchasesMemCache(current);
     this._notifyDataUpdated("purchases:");
     return newPur;

@@ -6,7 +6,8 @@ window.MedHub = window.MedHub || {};
 
 MedHub.reports = {
   async render(container) {
-    const bills = await MedHub.api.getBills();
+    const snap = MedHub.api.getReportsSnapshot ? await MedHub.api.getReportsSnapshot() : null;
+    const bills = snap?.bills || await MedHub.api.getBills();
 
     const totalSales = bills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
     const taxableSales = totalSales / 1.12; // Approx 12% GST average

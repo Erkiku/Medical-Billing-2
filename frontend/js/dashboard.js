@@ -95,10 +95,17 @@ MedHub.dashboard = {
   },
 
   async render(container) {
-    const [medicines, bills] = await Promise.all([
-      MedHub.api.getMedicines(),
-      MedHub.api.getBills()
-    ]);
+    let medicines, bills;
+    if (MedHub.api.getDashboardSnapshot && this._useSnapshot !== false) {
+      const snap = await MedHub.api.getDashboardSnapshot();
+      medicines = snap.medicines;
+      bills = snap.bills;
+    } else {
+      [medicines, bills] = await Promise.all([
+        MedHub.api.getMedicines(),
+        MedHub.api.getBills()
+      ]);
+    }
 
     const stats = this.computeStats(medicines, bills, new Date());
     const lockActive = MedHub.api.isEditSecurityEnabled();
