@@ -2411,7 +2411,21 @@ input[type="number"] {
 }
 
 .search-item:hover {
-  background: var(--pink-light);
+  background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  border-left: 4px solid #0f2557 !important;
+}
+
+.search-item:hover .search-item-name,
+.search-item:hover .search-item-mrp,
+.search-item.highlighted .search-item-name,
+.search-item.highlighted .search-item-mrp {
+  color: #ffffff !important;
+}
+
+.search-item:hover .search-item-comp,
+.search-item.highlighted .search-item-comp {
+  color: #dbeafe !important;
 }
 
 .search-item-left {
@@ -4604,8 +4618,141 @@ input[type="number"] {
   box-shadow: 0 10px 25px rgba(37, 99, 235, 0.25);
 }
 .search-item.highlighted {
-  background: #dbeafe !important;
-  border-left: 4px solid #2563eb !important;
+  background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  border-left: 4px solid #0f2557 !important;
+}
+
+/* Purchase Floating High-Contrast Medicine Selector Dropdown */
+.pur-med-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pur-med-input-wrap .pur-item-name {
+  padding-right: 26px !important;
+  width: 100%;
+}
+
+.pur-med-caret-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 10px;
+  cursor: pointer;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pur-med-caret-btn:hover {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.pur-med-dropdown {
+  position: fixed;
+  z-index: 999999;
+  max-height: 290px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(15, 37, 87, 0.28);
+}
+
+.pur-med-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  border-left: 4px solid transparent;
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+  transition: background 0.08s ease;
+}
+
+.pur-med-option.active,
+.pur-med-option:hover {
+  background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  border-left: 4px solid #0f2557 !important;
+}
+
+.pur-med-opt-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.pur-med-opt-sub {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 1px;
+}
+
+.pur-med-opt-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pur-med-opt-mrp {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f2557;
+}
+
+.pur-med-opt-qty {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.pur-med-opt-qty.out {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.pur-med-option.active .pur-med-opt-name,
+.pur-med-option:hover .pur-med-opt-name,
+.pur-med-option.active .pur-med-opt-mrp,
+.pur-med-option:hover .pur-med-opt-mrp {
+  color: #ffffff !important;
+}
+
+.pur-med-option.active .pur-med-opt-sub,
+.pur-med-option:hover .pur-med-opt-sub {
+  color: #dbeafe !important;
+}
+
+.pur-med-option.active .pur-med-opt-qty,
+.pur-med-option:hover .pur-med-opt-qty {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.pur-med-empty {
+  padding: 12px 14px;
+  font-size: 12px;
+  color: #475569;
+  text-align: center;
+  background: #f8fafc;
 }
 
 /* INVENTORY & TABLE ACTION BUTTONS (+ Stock, Edit, Delete, Details) */

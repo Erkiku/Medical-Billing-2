@@ -466,10 +466,8 @@ MedHub.purchases = {
                 </div>
               </div>
 
-              <!-- Datalist of existing inventory medicines for quick selection -->
-              <datalist id="pur-meds-datalist">
-                ${medicines.map(m => `<option value="${m.name}">${m.name} | MRP: ₹${m.mrp || m.selling_rate || 0}</option>`).join("")}
-              </datalist>
+              <!-- Floating High-Contrast Medicine Selector Dropdown (replaces faint OS datalist) -->
+              <div id="pur-floating-med-dropdown" class="pur-med-dropdown" style="display: none;"></div>
 
               <div style="overflow-x: auto; border: 1px solid var(--cream-border); border-radius: 8px;">
                 <table class="pur-items-table" id="pur-items-table">
@@ -604,14 +602,17 @@ MedHub.purchases = {
       tr.innerHTML = `
         <td style="text-align: center; font-weight: 600; color: #64748b;">${rowCount}</td>
         <td>
-          <input 
-            type="text" 
-            class="pur-item-name" 
-            list="pur-meds-datalist" 
-            placeholder="Type or pick medicine" 
-            value="${escAttr(prefill?.name || "")}" 
-            required 
-          />
+          <div class="pur-med-input-wrap">
+            <input 
+              type="text" 
+              class="pur-item-name" 
+              autocomplete="off"
+              placeholder="Type or pick medicine" 
+              value="${escAttr(prefill?.name || "")}" 
+              required 
+            />
+            <button type="button" class="pur-med-caret-btn" tabindex="-1" title="Show medicines list">▼</button>
+          </div>
         </td>
         <td>
           <div class="pur-pack-duo-wrap">
@@ -785,35 +786,194 @@ MedHub.purchases = {
       const nRateInput = tr.querySelector(".pur-item-nrate");
       const delBtn = tr.querySelector(".pur-del-btn");
 
+      const nameCaretBtn = tr.querySelector(".pur-med-caret-btn");
+      const escHtml = (v) => MedHub.escapeHtml ? MedHub.escapeHtml(v) : String(v ?? "");
+
+      const applyMatchedMedicine = (matched, forceOverwrite = false) => {
+        if (!matched) return;
+        nameInput.value = matched.name;
+        if (forceOverwrite || !mrpInput.value || Number(mrpInput.value) === 0) mrpInput.value = matched.mrp || matched.selling_rate || "";
+        if (forceOverwrite || !rateInput.value || Number(rateInput.value) === 0) rateInput.value = matched.purchase_price || "";
+        if (hsnInput && (forceOverwrite || !hsnInput.value) && matched.hsn_code) hsnInput.value = matched.hsn_code;
+        if (matched.gst_percent !== undefined) {
+          const halfGst = (Number(matched.gst_percent) || 0) / 2;
+          if (sgstInput) sgstInput.value = halfGst.toFixed(2);
+          if (cgstInput) cgstInput.value = halfGst.toFixed(2);
+        }
+        if (matched.pack_size) {
+          const parts = String(matched.pack_size).split(/[xX×*]/);
+          if (parts.length >= 2) {
+            if (packAInput) packAInput.value = parts[0].trim() || "1";
+            if (packBInput) packBInput.value = parts[1].trim() || "10";
+          } else if (packBInput) {
+            packBInput.value = matched.pack_size.trim();
+          }
+        }
+        calcRow();
+      };
+
       // Auto-populate MRP, Rate, HSN, SGST/CGST & Pack if selected from catalog
       const applyCatalogMatch = () => {
         const val = nameInput.value.trim().toLowerCase();
         if (!val) return;
         const matched = medicines.find(m => m.name.toLowerCase() === val || (m.name.toLowerCase().startsWith(val) && val.length > 2));
-        if (matched) {
-          nameInput.value = matched.name;
-          if (!mrpInput.value || Number(mrpInput.value) === 0) mrpInput.value = matched.mrp || "";
-          if (!rateInput.value || Number(rateInput.value) === 0) rateInput.value = matched.purchase_price || "";
-          if (hsnInput && matched.hsn_code) hsnInput.value = matched.hsn_code;
-          if (matched.gst_percent !== undefined) {
-            const halfGst = (Number(matched.gst_percent) || 0) / 2;
-            if (sgstInput) sgstInput.value = halfGst.toFixed(2);
-            if (cgstInput) cgstInput.value = halfGst.toFixed(2);
-          }
-          if (matched.pack_size) {
-            const parts = String(matched.pack_size).split(/[xX×*]/);
-            if (parts.length >= 2) {
-              if (packAInput) packAInput.value = parts[0].trim() || "1";
-              if (packBInput) packBInput.value = parts[1].trim() || "10";
-            } else if (packBInput) {
-              packBInput.value = matched.pack_size.trim();
-            }
-          }
-          calcRow();
-        }
+        if (matched) applyMatchedMedicine(matched, false);
       };
       tr._applyCatalogMatch = applyCatalogMatch;
       nameInput.addEventListener("change", applyCatalogMatch);
+
+      // High-Contrast Floating Medicine Autocomplete Dropdown for this row
+      const medDd = document.getElementById("pur-floating-med-dropdown");
+      let ddMatches = [];
+      let ddHighlightIdx = 0;
+
+      const positionMedDropdown = () => {
+        if (!medDd) return;
+        const rect = nameInput.getBoundingClientRect();
+        const dropW = Math.max(320, rect.width + 110);
+        const left = Math.min(window.innerWidth - dropW - 12, Math.max(8, rect.left));
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const openAbove = spaceBelow < 180 && rect.top > 220;
+        medDd.style.width = `${dropW}px`;
+        medDd.style.left = `${left}px`;
+        if (openAbove) {
+          medDd.style.top = "auto";
+          medDd.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+        } else {
+          medDd.style.bottom = "auto";
+          medDd.style.top = `${rect.bottom + 4}px`;
+        }
+      };
+
+      const hideMedDropdown = () => {
+        if (medDd && medDd._ownerInput === nameInput) {
+          medDd.style.display = "none";
+          medDd._ownerInput = null;
+        }
+      };
+
+      const renderMedDropdown = (showAll = false) => {
+        if (!medDd) return;
+        const q = (showAll ? "" : nameInput.value).trim().toLowerCase();
+        const filtered = !q
+          ? [...medicines].sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+          : medicines.filter(m => {
+              const hay = `${m.name || ""} ${m.company || ""} ${m.salt_composition || ""}`.toLowerCase();
+              return hay.includes(q);
+            }).sort((a, b) => {
+              const as = (a.name || "").toLowerCase().startsWith(q);
+              const bs = (b.name || "").toLowerCase().startsWith(q);
+              if (as && !bs) return -1;
+              if (!as && bs) return 1;
+              return (a.name || "").localeCompare(b.name || "");
+            });
+
+        ddMatches = filtered.slice(0, 60);
+        if (!ddMatches.length) {
+          medDd._ownerInput = nameInput;
+          positionMedDropdown();
+          medDd.innerHTML = `<div class="pur-med-empty">No matching medicine — press Enter to add as typed or click "+ New Medicine"</div>`;
+          medDd.style.display = "block";
+          return;
+        }
+
+        const curValLower = nameInput.value.trim().toLowerCase();
+        const exactIdx = curValLower ? ddMatches.findIndex(m => (m.name || "").toLowerCase() === curValLower) : -1;
+        if (exactIdx >= 0) ddHighlightIdx = exactIdx;
+        else if (ddHighlightIdx >= ddMatches.length || ddHighlightIdx < 0) ddHighlightIdx = 0;
+
+        medDd._ownerInput = nameInput;
+        positionMedDropdown();
+        medDd.innerHTML = ddMatches.map((m, idx) => `
+          <div class="pur-med-option ${idx === ddHighlightIdx ? "active" : ""}" data-idx="${idx}">
+            <div class="pur-med-opt-main">
+              <div class="pur-med-opt-name">${escHtml(m.name)}</div>
+              ${m.company ? `<div class="pur-med-opt-sub">${escHtml(m.company)}${m.pack_size ? ` • ${escHtml(m.pack_size)}` : ""}</div>` : ""}
+            </div>
+            <div class="pur-med-opt-right">
+              <span class="pur-med-opt-mrp">MRP ₹${Number(m.mrp || m.selling_rate || 0).toFixed(2)}</span>
+              <span class="pur-med-opt-qty ${Number(m.available_qty || 0) <= 0 ? "out" : ""}">${Number(m.available_qty || 0)} pk</span>
+            </div>
+          </div>
+        `).join("");
+        medDd.style.display = "block";
+
+        const activeEl = medDd.querySelector(`.pur-med-option[data-idx="${ddHighlightIdx}"]`);
+        if (activeEl && activeEl.scrollIntoView) {
+          activeEl.scrollIntoView({ block: "nearest" });
+        }
+
+        medDd.querySelectorAll(".pur-med-option").forEach(opt => {
+          opt.addEventListener("mouseenter", () => {
+            ddHighlightIdx = Number(opt.dataset.idx);
+            medDd.querySelectorAll(".pur-med-option").forEach(el => {
+              el.classList.toggle("active", Number(el.dataset.idx) === ddHighlightIdx);
+            });
+          });
+          opt.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            const chosen = ddMatches[Number(opt.dataset.idx)];
+            if (chosen) {
+              applyMatchedMedicine(chosen, true);
+              hideMedDropdown();
+              batchInput?.focus();
+            }
+          });
+        });
+      };
+
+      nameInput.addEventListener("focus", () => {
+        ddHighlightIdx = 0;
+        renderMedDropdown(false);
+      });
+      nameInput.addEventListener("input", () => {
+        ddHighlightIdx = 0;
+        renderMedDropdown(false);
+      });
+      nameInput.addEventListener("blur", () => {
+        setTimeout(() => hideMedDropdown(), 120);
+      });
+      nameCaretBtn?.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        if (medDd && medDd.style.display !== "none" && medDd._ownerInput === nameInput) {
+          hideMedDropdown();
+        } else {
+          nameInput.focus();
+          renderMedDropdown(true);
+        }
+      });
+      nameInput.addEventListener("keydown", (ev) => {
+        const isOpen = medDd && medDd.style.display !== "none" && medDd._ownerInput === nameInput;
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          if (!isOpen) {
+            renderMedDropdown(false);
+            return;
+          }
+          if (ddMatches.length) {
+            ddHighlightIdx = (ddHighlightIdx + 1) % ddMatches.length;
+            medDd.querySelectorAll(".pur-med-option").forEach(el => {
+              el.classList.toggle("active", Number(el.dataset.idx) === ddHighlightIdx);
+            });
+            medDd.querySelector(`.pur-med-option[data-idx="${ddHighlightIdx}"]`)?.scrollIntoView({ block: "nearest" });
+          }
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          if (isOpen && ddMatches.length) {
+            ddHighlightIdx = (ddHighlightIdx - 1 + ddMatches.length) % ddMatches.length;
+            medDd.querySelectorAll(".pur-med-option").forEach(el => {
+              el.classList.toggle("active", Number(el.dataset.idx) === ddHighlightIdx);
+            });
+            medDd.querySelector(`.pur-med-option[data-idx="${ddHighlightIdx}"]`)?.scrollIntoView({ block: "nearest" });
+          }
+        } else if (ev.key === "Enter" && isOpen && ddMatches[ddHighlightIdx] && nameInput.value.trim()) {
+          applyMatchedMedicine(ddMatches[ddHighlightIdx], true);
+          hideMedDropdown();
+        } else if (ev.key === "Escape" && isOpen) {
+          ev.stopPropagation();
+          hideMedDropdown();
+        }
+      });
 
       const calcRow = () => {
         let dPct = Number(discInput?.value) || 0;
@@ -988,13 +1148,9 @@ MedHub.purchases = {
         wrapEl: subWrap,
         overlayZIndex: 2500,
         onSaved: async (savedMed) => {
-          // Refresh medicines catalog & datalist inside Purchase modal
+          // Refresh live medicines catalog inside Purchase modal
           medicines = await MedHub.api.getMedicines();
           self.medicinesList = medicines;
-          const dl = document.getElementById("pur-meds-datalist");
-          if (dl) {
-            dl.innerHTML = medicines.map(m => `<option value="${m.name}">${m.name} | MRP: ₹${m.mrp || m.selling_rate || 0}</option>`).join("");
-          }
 
           if (savedMed && savedMed.name) {
             // Find first empty row or append a new row
