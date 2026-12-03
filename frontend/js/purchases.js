@@ -571,6 +571,10 @@ MedHub.purchases = {
       rowCount++;
       const tr = document.createElement("tr");
       tr.className = "pur-item-row";
+      if (prefill) {
+        tr.dataset.prefilled = "1";
+        tr.dataset.origName = String(prefill.name || prefill.medicine_name || "").trim().toLowerCase();
+      }
       const randomBatch = "BT-" + Date.now().toString().slice(-4);
       const defaultExp = new Date(Date.now() + 365 * 24 * 3600 * 1000 * 2).toISOString().slice(0, 10);
 
@@ -591,10 +595,13 @@ MedHub.purchases = {
         monthVal = String(prefill.expiry_date).slice(0, 7);
       }
 
-      const initHsn = prefill?.hsn_code || "3004";
-      const initFreeVal = prefill?.free_scheme
-        ? prefill.free_scheme
-        : (Number(prefill?.free_qty) > 0 ? String(prefill.free_qty) : "");
+      const initHsn = prefill?.hsn_code ?? "3004";
+      const initFreeVal = (prefill?.free_scheme !== undefined && prefill?.free_scheme !== null && String(prefill.free_scheme).trim() !== "")
+        ? String(prefill.free_scheme).trim()
+        : ((prefill?.free !== undefined && prefill?.free !== null && String(prefill.free).trim() !== "" && Number(prefill.free) !== 0)
+          ? String(prefill.free).trim()
+          : (Number(prefill?.free_qty) > 0 ? String(prefill.free_qty) : ""));
+      const initDiscVal = prefill?.discount_percent ?? prefill?.discPct ?? prefill?.discount ?? 0;
       const initGstTotal = prefill?.gst_percent !== undefined ? Number(prefill.gst_percent) : 5;
       const initSgst = prefill?.sgst_percent !== undefined ? Number(prefill.sgst_percent) : (initGstTotal / 2);
       const initCgst = prefill?.cgst_percent !== undefined ? Number(prefill.cgst_percent) : (initGstTotal / 2);
@@ -714,7 +721,7 @@ MedHub.purchases = {
             max="100" 
             step="0.01" 
             placeholder="0.00" 
-            value="${prefill?.discount_percent ?? 0}" 
+            value="${escAttr(initDiscVal)}" 
             style="text-align: center; font-weight: 700;" 
           />
         </td>
@@ -797,10 +804,10 @@ MedHub.purchases = {
         if (hsnInput && (forceOverwrite || !hsnInput.value) && matched.hsn_code) hsnInput.value = matched.hsn_code;
         if (matched.gst_percent !== undefined) {
           const halfGst = (Number(matched.gst_percent) || 0) / 2;
-          if (sgstInput) sgstInput.value = halfGst.toFixed(2);
-          if (cgstInput) cgstInput.value = halfGst.toFixed(2);
+          if (sgstInput && (forceOverwrite || sgstInput.value === "")) sgstInput.value = halfGst.toFixed(2);
+          if (cgstInput && (forceOverwrite || cgstInput.value === "")) cgstInput.value = halfGst.toFixed(2);
         }
-        if (matched.pack_size) {
+        if (matched.pack_size && (forceOverwrite || (!packAInput?.value && !packBInput?.value))) {
           const parts = String(matched.pack_size).split(/[xX×*]/);
           if (parts.length >= 2) {
             if (packAInput) packAInput.value = parts[0].trim() || "1";
@@ -812,10 +819,11 @@ MedHub.purchases = {
         calcRow();
       };
 
-      // Auto-populate MRP, Rate, HSN, SGST/CGST & Pack if selected from catalog
+      // Auto-populate MRP, Rate, HSN, SGST/CGST & Pack if selected from catalog (preserve existing saved row fields in Edit mode)
       const applyCatalogMatch = () => {
         const val = nameInput.value.trim().toLowerCase();
         if (!val) return;
+        if (tr.dataset.prefilled === "1" && tr.dataset.origName === val) return;
         const matched = medicines.find(m => m.name.toLowerCase() === val || (m.name.toLowerCase().startsWith(val) && val.length > 2));
         if (matched) applyMatchedMedicine(matched, false);
       };

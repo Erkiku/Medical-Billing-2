@@ -4559,28 +4559,81 @@ MedHub.api = {
         if (parsed && parsed.__medhub_meta) meta = parsed;
       } catch (e) {}
     }
-    const rawItems = (Array.isArray(p.items) && p.items.length)
-      ? p.items
-      : ((Array.isArray(p.purchase_items) && p.purchase_items.length) ? p.purchase_items : (meta?.items || []));
     const metaItems = Array.isArray(meta?.items) ? meta.items : [];
-    const items = rawItems.map((it) => {
-      if (it && it.free_qty !== undefined) return it;
-      const nm = String(it?.medicine_name || it?.name || "").trim().toLowerCase();
-      const bt = String(it?.batch_no || "").trim().toLowerCase();
-      const mMatch = metaItems.find(m =>
-        String(m?.medicine_name || m?.name || "").trim().toLowerCase() === nm &&
-        String(m?.batch_no || "").trim().toLowerCase() === bt
-      );
-      return mMatch && mMatch.free_qty !== undefined ? { ...it, free_qty: Number(mMatch.free_qty) || 0 } : it;
+    const rawItems = (Array.isArray(p?.items) && p.items.length)
+      ? p.items
+      : ((Array.isArray(p?.purchase_items) && p.purchase_items.length) ? p.purchase_items : metaItems);
+
+    const norm = (v) => String(v || "").trim().toLowerCase();
+    const usedMetaIdx = new Set();
+    const matchMetaItem = (it, idx) => {
+      if (!metaItems.length) return null;
+      const nm = norm(it?.medicine_name || it?.name);
+      const bt = norm(it?.batch_no);
+      const idxCandidate = metaItems[idx];
+      if (idxCandidate && !usedMetaIdx.has(idx) && norm(idxCandidate.medicine_name || idxCandidate.name) === nm) {
+        if (!bt || !norm(idxCandidate.batch_no) || norm(idxCandidate.batch_no) === bt || rawItems.length === metaItems.length) {
+          usedMetaIdx.add(idx);
+          return idxCandidate;
+        }
+      }
+      const exactIdx = metaItems.findIndex((m, mIdx) => !usedMetaIdx.has(mIdx)
+        && norm(m?.medicine_name || m?.name) === nm
+        && norm(m?.batch_no) === bt);
+      if (exactIdx >= 0) {
+        usedMetaIdx.add(exactIdx);
+        return metaItems[exactIdx];
+      }
+      const nameIdx = metaItems.findIndex((m, mIdx) => !usedMetaIdx.has(mIdx) && norm(m?.medicine_name || m?.name) === nm);
+      if (nameIdx >= 0) {
+        usedMetaIdx.add(nameIdx);
+        return metaItems[nameIdx];
+      }
+      return null;
+    };
+
+    const pickNum = (mVal, rVal, fallback = undefined) => {
+      if (mVal !== undefined && mVal !== null && mVal !== "") return Number(mVal) || 0;
+      if (rVal !== undefined && rVal !== null && rVal !== "") return Number(rVal) || 0;
+      return fallback;
+    };
+
+    const items = rawItems.map((it, idx) => {
+      const m = matchMetaItem(it, idx);
+      if (!m) return it;
+      const merged = {
+        ...it,
+        ...m,
+        id: it?.id ?? m.id,
+        purchase_id: it?.purchase_id ?? m.purchase_id,
+        medicine_id: it?.medicine_id ?? m.medicine_id,
+        medicine_name: m.medicine_name || m.name || it?.medicine_name || it?.name || "",
+        name: m.name || m.medicine_name || it?.name || it?.medicine_name || "",
+        free_qty: pickNum(m.free_qty, it?.free_qty, 0),
+        free_scheme: m.free_scheme ?? it?.free_scheme ?? "",
+        discount_percent: pickNum(m.discount_percent ?? m.discPct, it?.discount_percent ?? it?.discPct, 0),
+        discount_amount: pickNum(m.discount_amount, it?.discount_amount, 0),
+        gst_percent: pickNum(m.gst_percent, it?.gst_percent, 0)
+      };
+      if (m.sgst_percent !== undefined || it?.sgst_percent !== undefined) {
+        merged.sgst_percent = pickNum(m.sgst_percent, it?.sgst_percent, 0);
+      }
+      if (m.cgst_percent !== undefined || it?.cgst_percent !== undefined) {
+        merged.cgst_percent = pickNum(m.cgst_percent, it?.cgst_percent, 0);
+      }
+      return merged;
     });
+
     return {
       ...p,
-      payment_mode: p.payment_mode || meta?.payment_mode || "BANK TRANSFER",
-      taxable_amount: p.taxable_amount ?? meta?.taxable_amount ?? 0,
-      discount_amount: p.discount_amount ?? meta?.discount_amount ?? 0,
-      extra_discount: p.extra_discount ?? meta?.extra_discount ?? 0,
-      extra_discount_type: p.extra_discount_type || meta?.extra_discount_type || "AMOUNT",
-      gst_amount: p.gst_amount ?? meta?.gst_amount ?? 0,
+      payment_mode: meta?.payment_mode || p?.payment_mode || "BANK TRANSFER",
+      taxable_amount: meta?.taxable_amount ?? p?.taxable_amount ?? 0,
+      discount_amount: meta?.discount_amount ?? p?.discount_amount ?? 0,
+      extra_discount: meta?.extra_discount ?? p?.extra_discount ?? 0,
+      extra_discount_type: meta?.extra_discount_type || p?.extra_discount_type || "AMOUNT",
+      sgst_amount: meta?.sgst_amount ?? p?.sgst_amount ?? 0,
+      cgst_amount: meta?.cgst_amount ?? p?.cgst_amount ?? 0,
+      gst_amount: meta?.gst_amount ?? p?.gst_amount ?? 0,
       items
     };
   },
@@ -4704,9 +4757,12 @@ MedHub.api = {
       discount_amount: Number(purchaseData.discount_amount) || 0,
       extra_discount: Number(purchaseData.extra_discount) || 0,
       extra_discount_type: purchaseData.extra_discount_type || "AMOUNT",
+      sgst_amount: Number(purchaseData.sgst_amount) || 0,
+      cgst_amount: Number(purchaseData.cgst_amount) || 0,
       gst_amount: Number(purchaseData.gst_amount) || 0,
       items: purchaseData.items || []
     };
+    newPur.notes = JSON.stringify(metaBundle);
 
     const compatPayload = {
       supplier_name: purchaseData.supplier_name || "",
@@ -4812,9 +4868,12 @@ MedHub.api = {
       discount_amount: Number(updatedData.discount_amount) || 0,
       extra_discount: Number(updatedData.extra_discount) || 0,
       extra_discount_type: updatedData.extra_discount_type || "AMOUNT",
+      sgst_amount: Number(updatedData.sgst_amount) || 0,
+      cgst_amount: Number(updatedData.cgst_amount) || 0,
       gst_amount: Number(updatedData.gst_amount) || 0,
       items: updatedData.items || []
     };
+    const notesJson = JSON.stringify(metaBundle);
 
     const compatUpdate = {
       supplier_name: updatedData.supplier_name,
@@ -4823,7 +4882,7 @@ MedHub.api = {
       total_amount: Number(updatedData.total_amount) || 0,
       paid_amount: Number(updatedData.paid_amount) || 0,
       status: updatedData.status,
-      notes: JSON.stringify(metaBundle)
+      notes: notesJson
     };
     Object.keys(compatUpdate).forEach(k => compatUpdate[k] === undefined && delete compatUpdate[k]);
 
@@ -4838,8 +4897,43 @@ MedHub.api = {
       items: metaBundle.items
     };
 
+    const current = this._getLocalPurchases();
+    const idx = current.findIndex(p => String(p.id) === String(id) || String(p.invoice_no) === String(id));
+    let updatedRecord = null;
+    const prevItems = Array.isArray(oldItems) ? oldItems : (idx >= 0 && Array.isArray(current[idx].items) ? current[idx].items : []);
+
+    // Compute delta/new items before syncing so both middleware and Supabase fallback can inward deltas once
+    const deltaItems = [];
+    if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
+      updatedData.items.forEach(newIt => {
+        const nm = (newIt.medicine_name || newIt.name || "").trim().toLowerCase();
+        const bt = (newIt.batch_no || "").trim().toLowerCase();
+        const prevMatch = prevItems.find(oldIt =>
+          (oldIt.medicine_name || oldIt.name || "").trim().toLowerCase() === nm &&
+          (oldIt.batch_no || "").trim().toLowerCase() === bt
+        );
+        const oldQty = prevMatch
+          ? ((Number(prevMatch.quantity) || 0) + Math.max(0, Number(prevMatch.free_qty) || 0))
+          : 0;
+        const newQty = (Number(newIt.quantity) || 0) + Math.max(0, Number(newIt.free_qty) || 0);
+        if (newQty > oldQty) {
+          deltaItems.push({ ...newIt, quantity: newQty - oldQty, free_qty: 0 });
+        }
+      });
+    }
+
+    let handledViaMiddleware = false;
+    if (id && this._isUuid(String(id))) {
+      const mwPutRes = await this._callMiddleware("purchases", "PUT", {
+        body: { id, purchase: updatedData, deltaItems }
+      });
+      if (mwPutRes && mwPutRes.updated) {
+        handledViaMiddleware = true;
+      }
+    }
+
     const purTasks = [];
-    if (MedHub.supabaseClient && id && this._isUuid(String(id))) {
+    if (!handledViaMiddleware && MedHub.supabaseClient && id && this._isUuid(String(id))) {
       purTasks.push((async () => {
         try {
           const useCompatFirst = this._schemaFlags.purchasesCompat === true;
@@ -4863,42 +4957,38 @@ MedHub.api = {
       }
     }
 
-    const current = this._getLocalPurchases();
-    const idx = current.findIndex(p => String(p.id) === String(id) || String(p.invoice_no) === String(id));
-    let updatedRecord = null;
-    const prevItems = Array.isArray(oldItems) ? oldItems : (idx >= 0 && Array.isArray(current[idx].items) ? current[idx].items : []);
-
     if (idx >= 0) {
-      current[idx] = { ...current[idx], ...updatedData };
+      current[idx] = {
+        ...current[idx],
+        ...updatedData,
+        notes: notesJson,
+        purchase_items: Array.isArray(updatedData.items) ? updatedData.items : current[idx].purchase_items
+      };
       this._saveLocalPurchases(current);
       mockPurchases = current;
       updatedRecord = current[idx];
     } else {
-      updatedRecord = { id: id || ("pur-" + Date.now()), ...updatedData };
+      updatedRecord = {
+        id: id || ("pur-" + Date.now()),
+        ...updatedData,
+        notes: notesJson,
+        purchase_items: Array.isArray(updatedData.items) ? updatedData.items : undefined
+      };
       current.unshift(updatedRecord);
       this._saveLocalPurchases(current);
       mockPurchases = current;
     }
 
-    // Inward only delta/new items when editing line items (never delete pre-existing stock)
-    if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
-      const deltaItems = [];
-      updatedData.items.forEach(newIt => {
-        const nm = (newIt.medicine_name || newIt.name || "").trim().toLowerCase();
-        const bt = (newIt.batch_no || "").trim().toLowerCase();
-        const prevMatch = prevItems.find(oldIt =>
-          (oldIt.medicine_name || oldIt.name || "").trim().toLowerCase() === nm &&
-          (oldIt.batch_no || "").trim().toLowerCase() === bt
-        );
-        const oldQty = prevMatch
-          ? ((Number(prevMatch.quantity) || 0) + Math.max(0, Number(prevMatch.free_qty) || 0))
-          : 0;
-        const newQty = (Number(newIt.quantity) || 0) + Math.max(0, Number(newIt.free_qty) || 0);
-        if (newQty > oldQty) {
-          deltaItems.push({ ...newIt, quantity: newQty - oldQty, free_qty: 0 });
+    if (deltaItems.length > 0) {
+      if (handledViaMiddleware) {
+        const sbSaved = MedHub.supabaseClient;
+        MedHub.supabaseClient = null;
+        try {
+          await this.inwardStockFromPurchase(deltaItems);
+        } finally {
+          MedHub.supabaseClient = sbSaved;
         }
-      });
-      if (deltaItems.length > 0) {
+      } else {
         purTasks.push(this.inwardStockFromPurchase(deltaItems));
       }
     }

@@ -170,6 +170,8 @@ module.exports = withSectionMiddleware("purchases", { methods: ["GET", "POST", "
       discount_amount: Number(pur.discount_amount) || 0,
       extra_discount: Number(pur.extra_discount) || 0,
       extra_discount_type: pur.extra_discount_type || "AMOUNT",
+      sgst_amount: Number(pur.sgst_amount) || 0,
+      cgst_amount: Number(pur.cgst_amount) || 0,
       gst_amount: Number(pur.gst_amount) || 0,
       items
     };
@@ -226,6 +228,8 @@ module.exports = withSectionMiddleware("purchases", { methods: ["GET", "POST", "
       discount_amount: Number(pur.discount_amount) || 0,
       extra_discount: Number(pur.extra_discount) || 0,
       extra_discount_type: pur.extra_discount_type || "AMOUNT",
+      sgst_amount: Number(pur.sgst_amount) || 0,
+      cgst_amount: Number(pur.cgst_amount) || 0,
       gst_amount: Number(pur.gst_amount) || 0,
       items
     };
