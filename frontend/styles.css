@@ -130,14 +130,13 @@ input[type="number"] {
 .login-brand-panel.template-panel {
   background: transparent;
   color: #ffffff;
-  padding: 24px 44px;
+  padding: 18px 42px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   position: relative;
-  height: 100vh;
-  max-height: 100vh;
-  overflow: hidden;
+  min-height: 100vh;
+  overflow-y: auto;
   border-right: none;
   box-sizing: border-box;
 }
@@ -907,7 +906,7 @@ input[type="number"] {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding-top: 18px;
+  padding-top: 10px;
 }
 
 .login-copyright-text {
@@ -1929,7 +1928,7 @@ input[type="number"] {
 }
 
 .page-container {
-  padding: 24px 32px 48px 32px;
+  padding: 24px 32px 24px 32px;
   flex: 1;
 }
 

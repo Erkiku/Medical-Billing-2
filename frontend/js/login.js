@@ -40,7 +40,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261203j" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261203k" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
