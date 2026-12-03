@@ -301,7 +301,7 @@ input[type="number"] {
   gap: 10px;
   margin-top: 10px;
   box-shadow: 0 4px 16px rgba(15, 37, 87, 0.35);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .template-pill-btn:hover {
@@ -312,6 +312,41 @@ input[type="number"] {
 
 .template-pill-btn:active {
   transform: translateY(0);
+}
+
+.template-pill-btn.glass-signin-btn {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.1) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+  box-shadow:
+    0 10px 28px rgba(8, 20, 56, 0.28),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.12);
+}
+
+.template-pill-btn.glass-signin-btn:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.16) 100%);
+  border-color: rgba(255, 255, 255, 0.65);
+  transform: translateY(-2px);
+  box-shadow:
+    0 14px 32px rgba(8, 20, 56, 0.36),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.68),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.18);
+}
+
+.template-pill-btn.glass-signin-btn:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.template-pill-btn svg {
+  transition: transform 0.2s ease;
+}
+
+.template-pill-btn:hover svg {
+  transform: translateX(3px);
 }
 
 .template-quick-btn {

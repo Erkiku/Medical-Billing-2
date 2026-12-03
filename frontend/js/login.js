@@ -36,7 +36,7 @@ MedHub.login = {
           <div class="login-teal-top">
             <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
             <div class="template-cross-icon">
-              <img src="images/login-caduceus-logo.png?v=20261203b" alt="MediCare Medical Logo" class="template-login-logo-img" />
+              <img src="images/login-caduceus-logo.png?v=20261203c" alt="MediCare Medical Logo" class="template-login-logo-img" />
             </div>
             ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
           </div>
@@ -145,9 +145,9 @@ MedHub.login = {
           </div>
         </div>
 
-        <!-- PILL BUTTON (EXACT TEMPLATE PILL BUTTON SHAPE & TEAL COLOR) -->
-        <button type="submit" class="template-pill-btn" id="btn-submit-step1" style="${isSuper ? 'background: linear-gradient(135deg, #d97706 0%, #b45309 100%) !important; color: #ffffff !important;' : ''}">
-          <span>${isSuper ? 'Unlock Master Admin Panel 🛡️' : 'Sign In to Pharma OS'}</span>
+        <!-- GLASSMORPHISM SIGN-IN PILL BUTTON -->
+        <button type="submit" class="template-pill-btn glass-signin-btn" id="btn-submit-step1" style="${isSuper ? 'background: linear-gradient(135deg, rgba(217, 119, 6, 0.78) 0%, rgba(180, 83, 9, 0.68) 100%) !important; border-color: rgba(253, 224, 71, 0.55) !important; color: #ffffff !important;' : ''}">
+          <span>${isSuper ? 'Unlock Master Admin Panel 🛡️' : 'Sign-In'}</span>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
 
