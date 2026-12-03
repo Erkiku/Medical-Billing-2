@@ -34,18 +34,9 @@ MedHub.login = {
         <!-- RIGHT PANEL: SEA-FOAM TEAL MEDICAL HERO & LOGIN FORM (EXACT TEMPLATE) -->
         <div class="login-brand-panel template-panel">
           <div class="login-teal-top">
-            <!-- 2-TONE ROUNDED MEDICAL CROSS LOGO (PROMINENT SIZE) -->
+            <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
             <div class="template-cross-icon">
-              <svg width="58" height="58" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <!-- Left Lobe (Teal) -->
-                <path d="M6 24C6 20.6863 8.68629 18 12 18H24V30H12C8.68629 30 6 27.3137 6 24Z" fill="#389d97"/>
-                <!-- Right Lobe (White) -->
-                <path d="M24 18H36C39.3137 18 42 20.6863 42 24C42 27.3137 39.3137 30 36 30H24V18Z" fill="#ffffff"/>
-                <!-- Top Lobe (White) -->
-                <path d="M24 6C27.3137 6 30 8.68629 30 12V24H18V12C18 8.68629 20.6863 6 24 6Z" fill="#ffffff"/>
-                <!-- Bottom Lobe (Teal) -->
-                <path d="M18 24H30V36C30 39.3137 27.3137 42 24 42C20.6863 42 18 39.3137 18 36V24Z" fill="#389d97"/>
-              </svg>
+              <img src="images/login-caduceus-logo.png?v=20261203b" alt="MediCare Medical Logo" class="template-login-logo-img" />
             </div>
             ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
           </div>
