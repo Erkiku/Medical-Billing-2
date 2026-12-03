@@ -543,7 +543,7 @@ MedHub.updateUserBadge = function (name, role) {
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261203g" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261203h" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -905,7 +905,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261203g";
+    return "images/sagar-print-logo.png?v=20261203h";
   }
   return "";
 };

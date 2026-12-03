@@ -14,6 +14,8 @@ MedHub.login = {
   isNewStore: false,
   showCloudConfig: false,
   acceptedTerms: true,
+  planCycle: "yearly",
+  selectedPlanPrototype: null,
   storeData: null,
   authError: null,
   tempAuth: {
@@ -35,11 +37,20 @@ MedHub.login = {
         <!-- RIGHT PANEL: SEA-FOAM TEAL MEDICAL HERO & LOGIN FORM (EXACT TEMPLATE) -->
         <div class="login-brand-panel template-panel">
           <div class="login-teal-top">
-            <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
-            <div class="template-cross-icon">
-              <img src="images/login-caduceus-logo.png?v=20261203g" alt="MediCare Medical Logo" class="template-login-logo-img" />
+            <div class="login-top-left-brand">
+              <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
+              <div class="template-cross-icon">
+                <img src="images/login-caduceus-logo.png?v=20261203h" alt="MediCare Medical Logo" class="template-login-logo-img" />
+              </div>
+              ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
-            ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
+            ${this.currentStep === 1 ? `
+              <button type="button" id="btn-open-plans-prototype" class="login-plans-trigger-btn" title="View Monthly & Yearly Store Plans">
+                <span class="plans-btn-badge">SAVE 17%</span>
+                <span class="plans-btn-text">Monthly &amp; Yearly Plans</span>
+                <span class="plans-btn-price">₹333/mo</span>
+              </button>
+            ` : ''}
           </div>
 
           <!-- MAIN HERO TYPOGRAPHY & LOGIN SECTION -->
@@ -331,6 +342,10 @@ MedHub.login = {
           self.authError = null;
           self.render(container);
         });
+      });
+
+      container.querySelector("#btn-open-plans-prototype")?.addEventListener("click", () => {
+        self.openPlansModal();
       });
 
       const termsChk = container.querySelector("#login-accept-terms");
@@ -769,5 +784,183 @@ MedHub.login = {
       try { localStorage.setItem("medhub_terms_accepted_at", new Date().toISOString()); } catch (e) {}
       closeModal();
     });
+  },
+
+  // --------------------------------------------------------------------------
+  // PROTOTYPE MODAL: COST-EFFECTIVE MONTHLY & YEARLY STORE PLANS
+  // --------------------------------------------------------------------------
+  openPlansModal() {
+    let wrap = document.getElementById("login-plans-modal-wrap");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "login-plans-modal-wrap";
+      document.body.appendChild(wrap);
+    }
+
+    const plans = [
+      {
+        id: "retail",
+        name: "Retail Chemist",
+        tag: "COST-EFFECTIVE",
+        monthly: 399,
+        yearly: 3999,
+        yearlyMonthlyEq: 333,
+        desc: "Best for single retail medical stores",
+        features: [
+          "Dedicated Store Cloud Workspace (store_id isolated)",
+          "Fast POS Billing + A5 Print & Offline UPI QR",
+          "FEFO Expiry Alerts (≤ 2 Months) & Low Stock Alerts",
+          "Filter-Specific Stock PDF & Excel Reports",
+          "Offline Queue + Auto Cloud Sync (Zero Data Loss)"
+        ]
+      },
+      {
+        id: "clinic_store",
+        name: "Clinic + Store Pro",
+        tag: "MOST POPULAR",
+        featured: true,
+        monthly: 599,
+        yearly: 5999,
+        yearlyMonthlyEq: 500,
+        desc: "Ideal for busy clinics & medical counters",
+        features: [
+          "Everything in Retail Chemist Plan",
+          "Schedule H1 / G / NRx Doctor Validation & Logs",
+          "Custom Store Print Logo on Printed Receipts",
+          "Purchases GST Ledger & Customer Credit (Udhaar)",
+          "2-Min Auto-Lock Per-Section Security Shield"
+        ]
+      },
+      {
+        id: "wholesale",
+        name: "Wholesale & Multi-Desk",
+        tag: "HIGH VOLUME",
+        monthly: 999,
+        yearly: 9999,
+        yearlyMonthlyEq: 833,
+        desc: "Built for distributors & high-bill pharmacies",
+        features: [
+          "Everything in Clinic + Store Pro Plan",
+          "High-Volume Batch & Purchase Inward Processing",
+          "Initial Catalog Bulk Onboarding Assistance",
+          "Priority Cloud Sync & Custom Invoice Terms",
+          "Multi-Device Access for Store Operators"
+        ]
+      }
+    ];
+
+    const closePlansModal = () => {
+      wrap.innerHTML = "";
+    };
+
+    const renderPlansContent = () => {
+      const isYearly = this.planCycle !== "monthly";
+      const sel = this.selectedPlanPrototype;
+
+      wrap.innerHTML = `
+        <div class="login-terms-overlay" id="login-plans-overlay" role="dialog" aria-modal="true" aria-labelledby="login-plans-title">
+          <div class="login-plans-dialog">
+            <div class="login-terms-head">
+              <div>
+                <span class="login-terms-pill">PROTOTYPE • STORE SUBSCRIPTION PLANS</span>
+                <h2 id="login-plans-title" class="login-terms-title">Cost-Effective Monthly &amp; Yearly Store Plans</h2>
+                <p class="login-terms-sub">Manage your medical store securely on Cloud + Vercel — payment &amp; auto-username setup coming next</p>
+              </div>
+              <button type="button" class="login-terms-close-x" id="btn-close-plans-x" aria-label="Close">&times;</button>
+            </div>
+
+            <div class="login-plans-toolbar">
+              <div class="plans-cycle-toggle" role="tablist" aria-label="Billing Cycle">
+                <button type="button" class="plans-cycle-btn ${!isYearly ? "active" : ""}" data-cycle="monthly">
+                  Monthly Billing
+                </button>
+                <button type="button" class="plans-cycle-btn ${isYearly ? "active" : ""}" data-cycle="yearly">
+                  Yearly Billing <span class="plans-save-chip">Save ~17% (2 Months Free)</span>
+                </button>
+              </div>
+              <span class="plans-proto-note">Prototype Preview • Zero Payment Charged</span>
+            </div>
+
+            <div class="login-plans-grid">
+              ${plans.map(p => {
+                const price = isYearly ? p.yearly : p.monthly;
+                const period = isYearly ? "/ year" : "/ month";
+                const subNote = isYearly
+                  ? `Only ₹${p.yearlyMonthlyEq}/month (Save ₹${(p.monthly * 12) - p.yearly}/yr)`
+                  : `Or ₹${p.yearly}/year with yearly plan`;
+                const isSelected = sel && sel.id === p.id && sel.cycle === (isYearly ? "yearly" : "monthly");
+
+                return `
+                  <div class="login-plan-card ${p.featured ? "featured" : ""} ${isSelected ? "selected" : ""}">
+                    <div class="plan-card-top">
+                      <span class="plan-tag-badge">${p.tag}</span>
+                      <h3 class="plan-card-name">${p.name}</h3>
+                      <p class="plan-card-desc">${p.desc}</p>
+                      <div class="plan-price-row">
+                        <span class="plan-currency">₹</span>
+                        <span class="plan-amount">${price.toLocaleString("en-IN")}</span>
+                        <span class="plan-period">${period}</span>
+                      </div>
+                      <div class="plan-sub-note">${subNote}</div>
+                    </div>
+                    <ul class="plan-feature-list">
+                      ${p.features.map(f => `<li>✓ ${f}</li>`).join("")}
+                    </ul>
+                    <button type="button" class="plan-select-btn ${p.featured ? "primary" : ""}" data-plan-id="${p.id}">
+                      ${isSelected ? "Selected (Prototype) ✓" : "Choose Plan (Prototype)"}
+                    </button>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+
+            ${sel ? `
+              <div class="plans-selected-banner">
+                <strong>Prototype Selection Saved:</strong> ${sel.name} (${sel.cycle === "yearly" ? `₹${sel.price}/yr` : `₹${sel.price}/mo`}) — Next step: UPI / Payment gateway &amp; automated Store Username + Password provisioning!
+              </div>
+            ` : `
+              <div class="plans-selected-banner muted">
+                Next phase: Pay via UPI / Razorpay &amp; automatically receive Store Login Username + Password.
+              </div>
+            `}
+
+            <div class="login-terms-foot">
+              <button type="button" class="login-terms-btn-secondary" id="btn-close-plans-footer">Close Prototype</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      wrap.querySelector("#btn-close-plans-x")?.addEventListener("click", closePlansModal);
+      wrap.querySelector("#btn-close-plans-footer")?.addEventListener("click", closePlansModal);
+      wrap.querySelector("#login-plans-overlay")?.addEventListener("click", (ev) => {
+        if (ev.target && ev.target.id === "login-plans-overlay") closePlansModal();
+      });
+
+      wrap.querySelectorAll(".plans-cycle-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          this.planCycle = btn.dataset.cycle === "monthly" ? "monthly" : "yearly";
+          renderPlansContent();
+        });
+      });
+
+      wrap.querySelectorAll(".plan-select-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const picked = plans.find(p => p.id === btn.dataset.planId);
+          if (!picked) return;
+          const cycle = this.planCycle === "monthly" ? "monthly" : "yearly";
+          this.selectedPlanPrototype = {
+            id: picked.id,
+            name: picked.name,
+            cycle,
+            price: cycle === "yearly" ? picked.yearly : picked.monthly
+          };
+          MedHub.toast(`Prototype: ${picked.name} (${cycle}) selected!`, "success");
+          renderPlansContent();
+        });
+      });
+    };
+
+    renderPlansContent();
   }
 };
