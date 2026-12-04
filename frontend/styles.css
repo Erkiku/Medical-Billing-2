@@ -2191,6 +2191,49 @@ input[type="number"] {
   color: #b91c1c;
 }
 
+.inv-med-row-clickable {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.inv-med-row-clickable:hover {
+  background: #eff6ff !important;
+}
+
+.inv-med-row-clickable:hover .inv-med-link {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.inv-detail-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inv-detail-card {
+  background: #f8fafc;
+  border: 1px solid var(--cream-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inv-detail-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--black-soft);
+  text-transform: uppercase;
+}
+
+.inv-detail-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--black-deep);
+}
+
 .stat-label {
   font-size: 12px;
   font-weight: 700;

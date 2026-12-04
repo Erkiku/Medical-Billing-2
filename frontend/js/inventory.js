@@ -178,10 +178,7 @@ MedHub.inventory = {
                 <tr>
                   <th>#</th>
                   <th>Medicine Name & Salt</th>
-                  <th>Manufacturer</th>
-                  <th>Category</th>
                   <th>Schedule</th>
-                  <th>Pack</th>
                   <th>MRP</th>
                   <th>Selling Rate</th>
                   <th>Available Qty</th>
@@ -241,7 +238,7 @@ MedHub.inventory = {
     const canEdit = MedHub.api.canShowEditControls("inventory");
     const list = this.getFilteredMedicines();
     if (!list.length) {
-      return `<tr><td colspan="${canEdit ? 13 : 12}" class="table-empty">Koi medicine nahi mili. ${canEdit ? "Nayi medicine add karein." : ""}</td></tr>`;
+      return `<tr><td colspan="${canEdit ? 10 : 9}" class="table-empty">Koi medicine nahi mili. ${canEdit ? "Nayi medicine add karein." : ""}</td></tr>`;
     }
 
     return list.map((m, idx) => {
@@ -264,22 +261,16 @@ MedHub.inventory = {
         (computedStatus === "low" ? `<span class="badge-status status-low">Low Stock</span>` : `<span class="badge-status status-in">In Stock</span>`);
 
       return `
-        <tr>
+        <tr class="inv-med-row-clickable" data-id="${m.id}" title="Click to view Manufacturer, Category, Pack & full details">
           <td class="cell-nowrap">${idx + 1}</td>
           <td class="cell-med-title">
-            <strong>${m.name}</strong>
+            <strong class="inv-med-link">${m.name}</strong>
             ${m.salt_composition ? `<div class="sub-text">${m.salt_composition}</div>` : (m.generic_name ? `<div class="sub-text">${m.generic_name}</div>` : "")}
           </td>
-          <td class="cell-nowrap">${m.company || "—"}</td>
-          <td class="cell-nowrap"><span class="badge-cat">${displayCat}</span></td>
           <td class="cell-nowrap">
             <span class="badge-schedule ${isScheduleH ? 'schedule-h' : 'schedule-gen'}">
               ${m.drug_schedule || "General"}
             </span>
-          </td>
-          <td class="cell-nowrap">
-            ${m.pack_size || "1 × 10"}
-            <div style="font-size:10px;color:#64748b;">${packCountUnits} ${unitLbl.packUnit}</div>
           </td>
           <td class="cell-nowrap">₹${mrpNum.toFixed(2)}</td>
           <td class="cell-nowrap"><strong>₹${sellNum.toFixed(2)}</strong></td>
@@ -393,6 +384,15 @@ MedHub.inventory = {
         }
         return;
       }
+
+      const medRow = e.target.closest("tr.inv-med-row-clickable");
+      if (medRow) {
+        const id = medRow.dataset.id;
+        const med = self.medicinesList.find(m => String(m.id) === String(id));
+        if (med) {
+          self.openMedicineDetailModal(med);
+        }
+      }
     });
 
     // Export Excel
@@ -438,6 +438,146 @@ MedHub.inventory = {
       MedHub.toast("Medicines & Stock edit options are now hidden and locked.", "info");
       self.render(container);
     });
+  },
+
+  async openMedicineDetailModal(med) {
+    const modalWrap = document.getElementById("add-medicine-modal-wrap");
+    if (!modalWrap || !med) return;
+
+    const batches = MedHub.api.getBatches ? await MedHub.api.getBatches(med.id) : [];
+    const inferredCat = MedHub.inferMedicineCategory ? MedHub.inferMedicineCategory(med.name) : "";
+    const displayCat = (!med.category || (med.category === "Tablet" && inferredCat && inferredCat !== "Tablet"))
+      ? (inferredCat || "Tablet")
+      : med.category;
+    const unitLbl = MedHub.getUnitLabels ? MedHub.getUnitLabels(displayCat, med.name) : { singular: "tab", plural: "tabs", packUnit: "tabs/pk" };
+    const packStr = med.pack_size || "1 × 10";
+    const packCountUnits = MedHub.parsePackSize ? MedHub.parsePackSize(packStr).unitsPerPack : 10;
+    const qtyNum = Number(med.available_qty) || 0;
+    const totalInnerUnits = Number((qtyNum * packCountUnits).toFixed(2));
+    const retQty = Number(med._liveSellReturnQty || 0);
+    const retVal = Number(med._liveSellReturnVal || 0);
+    const mrpNum = Number(med.mrp) > 0 ? Number(med.mrp) : (Number(med.selling_rate) || 0);
+    const sellNum = Number(med.selling_rate) > 0 ? Number(med.selling_rate) : mrpNum;
+    const purNum = Number(med.purchase_price || 0);
+    const computedStatus = MedHub.computeStockStatus ? MedHub.computeStockStatus(qtyNum) : (qtyNum <= 0 ? "out" : (qtyNum <= 1 ? "low" : "in"));
+    const isScheduleH = med.drug_schedule && med.drug_schedule.includes("H");
+    const canEdit = MedHub.api.canShowEditControls("inventory");
+
+    modalWrap.innerHTML = `
+      <div class="modal-overlay" id="inv-detail-overlay">
+        <div class="modal-box" style="max-width: 680px; width: 94vw;">
+          <div class="modal-header-dialog">
+            <div>
+              <h3 class="modal-dialog-title" style="margin: 0;">${med.name || "Medicine Details"}</h3>
+              <p style="margin: 3px 0 0; font-size: 12px; color: var(--black-soft);">
+                ${med.salt_composition || med.generic_name || "Full Manufacturer, Category, Pack & Batch Breakdown"}
+              </p>
+            </div>
+            <button type="button" class="btn-dialog-close" id="btn-close-inv-detail">${MedHub.icons.close}</button>
+          </div>
+
+          <div class="modal-dialog-body" style="padding: 18px 22px; max-height: 75vh; overflow-y: auto;">
+            <div class="inv-detail-meta-grid">
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Manufacturer</span>
+                <strong class="inv-detail-val">${med.company || "—"}</strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Category</span>
+                <div><span class="badge-cat">${displayCat}</span></div>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Pack Size</span>
+                <strong class="inv-detail-val">${packStr} <small style="color:#64748b;font-weight:600;">(${packCountUnits} ${unitLbl.packUnit})</small></strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Schedule</span>
+                <div><span class="badge-schedule ${isScheduleH ? 'schedule-h' : 'schedule-gen'}">${med.drug_schedule || "General"}</span></div>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">MRP / Selling Rate</span>
+                <strong class="inv-detail-val" style="color: #1d4ed8;">₹${mrpNum.toFixed(2)} / ₹${sellNum.toFixed(2)}</strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Purchase Price / GST</span>
+                <strong class="inv-detail-val">₹${purNum.toFixed(2)} • ${Number(med.gst_percent || 12)}% GST</strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Available Stock</span>
+                <strong class="inv-detail-val">${Number(qtyNum.toFixed(2))} pks (${totalInnerUnits} ${unitLbl.plural})</strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Sell Return (Live)</span>
+                <strong class="inv-detail-val" style="color: ${retQty > 0 ? '#b91c1c' : '#64748b'};">
+                  ${retQty > 0 ? `-${Number(retQty.toFixed(2))} pks (${MedHub.rupee(retVal)})` : "0"}
+                </strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Nearest Expiry</span>
+                <strong class="inv-detail-val">${MedHub.formatExpiry ? MedHub.formatExpiry(med.nearest_expiry) : MedHub.formatDate(med.nearest_expiry)}</strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Status</span>
+                <div><span class="badge-status ${computedStatus === 'out' ? 'status-out' : (computedStatus === 'low' ? 'status-low' : 'status-in')}">${computedStatus === 'out' ? 'Out of Stock' : (computedStatus === 'low' ? 'Low Stock' : 'In Stock')}</span></div>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">Rack / Location</span>
+                <strong class="inv-detail-val">${med.rack_location || "—"}</strong>
+              </div>
+              <div class="inv-detail-card">
+                <span class="inv-detail-lbl">HSN / Barcode</span>
+                <strong class="inv-detail-val">${med.hsn_code || "3004"} • ${med.barcode || "—"}</strong>
+              </div>
+            </div>
+
+            ${Array.isArray(batches) && batches.length ? `
+              <h4 style="margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--black-deep);">Active Batches (FEFO)</h4>
+              <div style="border: 1px solid var(--cream-border); border-radius: 8px; overflow: hidden;">
+                <table class="data-table" style="font-size: 12.5px;">
+                  <thead>
+                    <tr style="background: #f8fafc;">
+                      <th>Batch No</th>
+                      <th>Expiry</th>
+                      <th style="text-align: center;">Qty (Packs)</th>
+                      <th style="text-align: right;">Purchase Rate</th>
+                      <th style="text-align: right;">Selling Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${batches.map(b => `
+                      <tr>
+                        <td><code>${b.batch_no || "—"}</code></td>
+                        <td>${MedHub.formatExpiry ? MedHub.formatExpiry(b.expiry_date) : (b.expiry_date || "—")}</td>
+                        <td style="text-align: center; font-weight: 700;">${Number(b.quantity || 0)}</td>
+                        <td style="text-align: right;">₹${Number(b.purchase_price || 0).toFixed(2)}</td>
+                        <td style="text-align: right;">₹${Number(b.selling_price || mrpNum).toFixed(2)}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : ""}
+
+            <div class="modal-dialog-footer" style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px;">
+              ${canEdit ? `
+                <button type="button" class="btn-outline" id="btn-inv-detail-stock">+ Stock / Return</button>
+                <button type="button" class="btn-outline" id="btn-inv-detail-edit">Edit Medicine</button>
+              ` : ""}
+              <button type="button" class="btn-primary" id="btn-inv-detail-done">Done</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const closeDetail = () => { modalWrap.innerHTML = ""; };
+    document.getElementById("btn-close-inv-detail")?.addEventListener("click", closeDetail);
+    document.getElementById("btn-inv-detail-done")?.addEventListener("click", closeDetail);
+    document.getElementById("inv-detail-overlay")?.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "inv-detail-overlay") closeDetail();
+    });
+    document.getElementById("btn-inv-detail-stock")?.addEventListener("click", () => this.openAddStockModal(med));
+    document.getElementById("btn-inv-detail-edit")?.addEventListener("click", () => this.openEditMedicineModal(med));
   },
 
   updateTableOnly() {
