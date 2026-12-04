@@ -181,6 +181,7 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
     patient_address: billData.patient_address || "",
     doctor_phone: String(billData.doctor_phone || "").trim(),
     payment_mode: payMode,
+    sales_return_meta: billData.sales_return_meta || null,
     user_notes: billData.notes || "",
     items
   });
@@ -205,7 +206,7 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
       customer_name: custName,
       customer_mobile: billData.customer_mobile || "",
       payment_mode: payMode,
-      notes: packNotes(billData.notes, billData.doctor_phone)
+      notes: packNotes(billData.notes, billData.doctor_phone) + (billData.sales_return_meta ? `\n<!--medhub_sret:${Buffer.from(JSON.stringify(billData.sales_return_meta), "utf8").toString("base64")}-->` : "")
     };
     if (ctx.storeId) extPayload.store_id = ctx.storeId;
 
@@ -297,9 +298,11 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
       }
     })();
 
-    const batchPromises = Array.from(batchDelta.entries()).map(([batchId, info]) =>
-      deductBatchFefo(ctx, batchId, info)
-    );
+    const batchPromises = b.skipStockDeduct
+      ? []
+      : Array.from(batchDelta.entries()).map(([batchId, info]) =>
+          deductBatchFefo(ctx, batchId, info)
+        );
 
     const payPromise = Number(billData.paid_amount) > 0
       ? ctx.sbFetch("payments", {

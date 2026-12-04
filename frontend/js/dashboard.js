@@ -74,7 +74,7 @@ MedHub.dashboard = {
 
     const monthLabel = refDate.toLocaleDateString("en-IN", { month: "short", year: "numeric" }).toUpperCase();
     const sellReturnStats = (MedHub.api && typeof MedHub.api.getSellReturnStats === "function")
-      ? MedHub.api.getSellReturnStats(medicines, purchases)
+      ? MedHub.api.getSellReturnStats(medicines, purchases, bills)
       : { totalReturnPacks: 0, totalReturnValue: 0, returnSkuCount: 0 };
 
     return {

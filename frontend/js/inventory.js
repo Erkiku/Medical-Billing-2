@@ -11,6 +11,7 @@ MedHub.inventory = {
   categoryFilter: "all",
   medicinesList: [],
   purchasesList: [],
+  billsList: [],
 
   computeStockPacksAndUnits(packVal, tabVal, packSizeStr = "1x10") {
     const pInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packSizeStr) : { unitsPerPack: 10 };
@@ -47,29 +48,31 @@ MedHub.inventory = {
 
   _computeSellReturnSummary() {
     const retStats = (MedHub.api && typeof MedHub.api.getSellReturnStats === "function")
-      ? MedHub.api.getSellReturnStats(this.medicinesList, this.purchasesList)
+      ? MedHub.api.getSellReturnStats(this.medicinesList, this.purchasesList, this.billsList)
       : { totalReturnPacks: 0, totalReturnValue: 0, returnSkuCount: 0, byMed: new Map() };
     const norm = (s) => String(s || "").trim().toLowerCase();
     (this.medicinesList || []).forEach(m => {
       const k = norm(m?.name) || String(m?.id || "");
       const rec = retStats.byMed?.get ? retStats.byMed.get(k) : null;
-      m._liveSellReturnQty = rec ? Number(((rec.purchaseQty || 0) + (rec.directQty || 0)).toFixed(2)) : 0;
-      m._liveSellReturnVal = rec ? Number(((rec.purchaseVal || 0) + (rec.directVal || 0)).toFixed(2)) : 0;
+      m._liveSellReturnQty = rec ? Number(((rec.purchaseQty || 0) + (rec.directQty || 0) + (rec.billQty || 0)).toFixed(2)) : 0;
+      m._liveSellReturnVal = rec ? Number(((rec.purchaseVal || 0) + (rec.directVal || 0) + (rec.billVal || 0)).toFixed(2)) : 0;
       m._directSellReturnQty = rec ? Number((rec.directQty || 0).toFixed(2)) : 0;
     });
     return retStats;
   },
 
   async render(container) {
-    const [medicines, , , , purchases] = await Promise.all([
+    const [medicines, , , , purchases, bills] = await Promise.all([
       MedHub.api.getMedicines(),
       MedHub.api.getCategories(),
       MedHub.api.getCompanies ? MedHub.api.getCompanies() : Promise.resolve(),
       MedHub.api.getDrugSchedules ? MedHub.api.getDrugSchedules() : Promise.resolve(),
-      MedHub.api.getPurchases ? MedHub.api.getPurchases() : Promise.resolve([])
+      MedHub.api.getPurchases ? MedHub.api.getPurchases() : Promise.resolve([]),
+      MedHub.api.getBills ? MedHub.api.getBills() : Promise.resolve([])
     ]);
     this.medicinesList = medicines || [];
     this.purchasesList = Array.isArray(purchases) ? purchases : [];
+    this.billsList = Array.isArray(bills) ? bills : [];
     const retStats = this._computeSellReturnSummary();
 
     const totalSkus = this.medicinesList.length;

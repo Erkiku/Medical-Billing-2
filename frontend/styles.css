@@ -2234,6 +2234,24 @@ input[type="number"] {
   color: var(--black-deep);
 }
 
+.btn-action-return {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-action-return:hover {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+}
+
 .stat-label {
   font-size: 12px;
   font-weight: 700;

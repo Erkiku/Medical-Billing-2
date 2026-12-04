@@ -321,11 +321,11 @@ MedHub.api = {
     return true;
   },
 
-  getSellReturnStats(medicines = [], purchases = []) {
+  getSellReturnStats(medicines = [], purchases = [], bills = []) {
     const byMed = new Map();
     const norm = (s) => String(s || "").trim().toLowerCase();
     const ensureEntry = (k) => {
-      if (!byMed.has(k)) byMed.set(k, { purchaseQty: 0, purchaseVal: 0, directQty: 0, directVal: 0 });
+      if (!byMed.has(k)) byMed.set(k, { purchaseQty: 0, purchaseVal: 0, directQty: 0, directVal: 0, billQty: 0, billVal: 0 });
       return byMed.get(k);
     };
 
@@ -353,35 +353,47 @@ MedHub.api = {
       rec.directVal = Number((rec.directVal + (Number(d?.value) || 0)).toFixed(2));
     }
 
+    for (const b of (bills || [])) {
+      const meta = b?.sales_return_meta;
+      if (!meta || !meta.is_return_source || !Array.isArray(meta.returned_items)) continue;
+      for (const rit of meta.returned_items) {
+        const rq = Math.max(0, Number(rit?.return_qty ?? rit?.quantity ?? 0) || 0);
+        if (rq <= 0) continue;
+        const k = norm(rit?.medicine_name || rit?.name) || String(rit?.medicine_id || "");
+        if (!k) continue;
+        const rv = Math.max(0, Number(rit?.return_amount ?? (rq * (Number(rit?.rate) || 0))) || 0);
+        const rec = ensureEntry(k);
+        rec.billQty = Number((rec.billQty + rq).toFixed(4));
+        rec.billVal = Number((rec.billVal + rv).toFixed(2));
+      }
+    }
+
     let totalReturnPacks = 0;
     let totalReturnValue = 0;
     let returnSkuCount = 0;
     const matchedKeys = new Set();
+
+    const addSummary = (rec) => {
+      const q = Number((rec.purchaseQty + rec.directQty + rec.billQty).toFixed(4));
+      const v = Number((rec.purchaseVal + rec.directVal + rec.billVal).toFixed(2));
+      if (q > 0) {
+        returnSkuCount++;
+        totalReturnPacks = Number((totalReturnPacks + q).toFixed(2));
+        totalReturnValue = Number((totalReturnValue + v).toFixed(2));
+      }
+    };
 
     for (const m of (medicines || [])) {
       const k = norm(m?.name || m?.medicine_name) || String(m?.id || "");
       const rec = byMed.get(k);
       if (rec) {
         matchedKeys.add(k);
-        const q = Number((rec.purchaseQty + rec.directQty).toFixed(4));
-        const v = Number((rec.purchaseVal + rec.directVal).toFixed(2));
-        if (q > 0) {
-          returnSkuCount++;
-          totalReturnPacks = Number((totalReturnPacks + q).toFixed(2));
-          totalReturnValue = Number((totalReturnValue + v).toFixed(2));
-        }
+        addSummary(rec);
       }
     }
 
     for (const [k, rec] of byMed.entries()) {
-      if (matchedKeys.has(k)) continue;
-      const q = Number((rec.purchaseQty + rec.directQty).toFixed(4));
-      const v = Number((rec.purchaseVal + rec.directVal).toFixed(2));
-      if (q > 0) {
-        returnSkuCount++;
-        totalReturnPacks = Number((totalReturnPacks + q).toFixed(2));
-        totalReturnValue = Number((totalReturnValue + v).toFixed(2));
-      }
+      if (!matchedKeys.has(k)) addSummary(rec);
     }
 
     return {
@@ -3536,20 +3548,37 @@ MedHub.api = {
     } catch (e) {}
   },
 
-  _packNotesWithDocPhone(notes, docPhone) {
-    const clean = String(notes || "").replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "").trim();
+  _packNotesWithDocPhone(notes, docPhone, salesReturnMeta = null) {
+    let clean = String(notes || "")
+      .replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "")
+      .replace(/\n?<!--medhub_sret:[A-Za-z0-9+/=_-]+-->/gi, "")
+      .trim();
+    const tags = [];
     const phone = String(docPhone || "").trim();
-    if (!phone) return clean;
-    const tag = `<!--medhub_docp:${phone.replace(/[^0-9+ -]/g, "")}-->`;
-    return clean ? `${clean}\n${tag}` : tag;
+    if (phone) tags.push(`<!--medhub_docp:${phone.replace(/[^0-9+ -]/g, "")}-->`);
+    if (salesReturnMeta && typeof salesReturnMeta === "object") {
+      try {
+        tags.push(`<!--medhub_sret:${this._encodeSecBase64(JSON.stringify(salesReturnMeta))}-->`);
+      } catch (e) {}
+    }
+    if (!tags.length) return clean;
+    return clean ? `${clean}\n${tags.join("\n")}` : tags.join("\n");
   },
 
   _unpackBillMeta(b) {
     let meta = null;
     let docPhoneFromNotes = "";
+    let salesReturnMeta = b?.sales_return_meta || null;
     if (typeof b?.notes === "string") {
       const mDoc = b.notes.match(/<!--medhub_docp:([^>-]+)-->/i);
       if (mDoc && mDoc[1]) docPhoneFromNotes = String(mDoc[1]).trim();
+      const mRet = b.notes.match(/<!--medhub_sret:([A-Za-z0-9+/=_-]+)-->/i);
+      if (mRet && mRet[1] && !salesReturnMeta) {
+        try {
+          const decoded = this._decodeSecBase64(mRet[1]);
+          if (decoded) salesReturnMeta = JSON.parse(decoded);
+        } catch (e) {}
+      }
       if (b.notes.trim().startsWith("{")) {
         try {
           const parsed = JSON.parse(b.notes);
@@ -3557,11 +3586,15 @@ MedHub.api = {
         } catch (e) {}
       }
     }
+    if (!salesReturnMeta && meta?.sales_return_meta) {
+      salesReturnMeta = meta.sales_return_meta;
+    }
     const baseItems = (Array.isArray(b.items) && b.items.length)
       ? b.items
       : (Array.isArray(b.bill_items) && b.bill_items.length ? b.bill_items : (meta?.items || []));
     const cleanedNotes = (meta ? (meta.user_notes || "") : (b.notes || ""))
       .replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "")
+      .replace(/\n?<!--medhub_sret:[A-Za-z0-9+/=_-]+-->/gi, "")
       .trim();
     return {
       ...b,
@@ -3570,6 +3603,7 @@ MedHub.api = {
       patient_address: b.patient_address || b.customers?.address || meta?.patient_address || "",
       doctor_phone: b.doctor_phone || b.doctor_mobile || meta?.doctor_phone || docPhoneFromNotes || "",
       payment_mode: b.payment_mode || meta?.payment_mode || "CASH",
+      sales_return_meta: salesReturnMeta || null,
       notes: cleanedNotes,
       items: baseItems
     };
@@ -3881,21 +3915,23 @@ MedHub.api = {
     }
   },
 
-  async createBill(billData) {
+  async createBill(billData, opts = {}) {
     this._ensureCacheContext();
     let savedBill = null;
     const nowIso = new Date().toISOString();
     const payMode = (billData.payment_mode || "CASH").toUpperCase();
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const storeId = this.getActiveStoreId();
+    const skipStockDeduct = Boolean(opts.skipStockDeduct || billData.skipStockDeduct);
     const itemsList = Array.isArray(billData.items) ? billData.items.map(it => ({ ...it })) : [];
 
     // Try dedicated /api/billing middleware first when server middleware is available
-    const mwBillRes = await this._callMiddleware("billing", "POST", { body: { bill: billData } });
+    const mwBillRes = await this._callMiddleware("billing", "POST", { body: { bill: billData, skipStockDeduct } });
     if (mwBillRes && mwBillRes.bill && mwBillRes.bill.id) {
       savedBill = this._unpackBillMeta(mwBillRes.bill);
       savedBill.items = itemsList;
-      this._adjustLocalStock(itemsList, -1);
+      if (billData.sales_return_meta) savedBill.sales_return_meta = billData.sales_return_meta;
+      if (!skipStockDeduct) this._adjustLocalStock(itemsList, -1);
 
       const localList = this._getLocalBills();
       localList.unshift(savedBill);
@@ -3912,6 +3948,7 @@ MedHub.api = {
       patient_address: billData.patient_address || "",
       doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
+      sales_return_meta: billData.sales_return_meta || null,
       user_notes: billData.notes || "",
       items: itemsList
     });
@@ -3938,7 +3975,7 @@ MedHub.api = {
           customer_name: billData.customer_name || "Walk-in Customer",
           customer_mobile: billData.customer_mobile || "",
           payment_mode: payMode,
-          notes: this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone)
+          notes: this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone, billData.sales_return_meta || null)
         };
         if (storeId) extendedBillPayload.store_id = storeId;
 
@@ -4054,9 +4091,11 @@ MedHub.api = {
             }
           })();
 
-          const batchPromises = Array.from(batchDeductMap.entries()).map(([batchIdValid, info]) =>
-            this._deductBatchInSupabase(batchIdValid, info.qtySum, info.medId, info.batches)
-          );
+          const batchPromises = skipStockDeduct
+            ? []
+            : Array.from(batchDeductMap.entries()).map(([batchIdValid, info]) =>
+                this._deductBatchInSupabase(batchIdValid, info.qtySum, info.medId, info.batches)
+              );
 
           const paymentPromise = Number(billData.paid_amount) > 0
             ? MedHub.supabaseClient.from("payments").insert({
@@ -4076,8 +4115,9 @@ MedHub.api = {
           }
 
           savedBill.items = itemsList;
+          if (billData.sales_return_meta) savedBill.sales_return_meta = billData.sales_return_meta;
           // Immediately update local & in-memory medicines/batches/bills so next UI view is instant
-          this._adjustLocalStock(itemsList, -1);
+          if (!skipStockDeduct) this._adjustLocalStock(itemsList, -1);
 
           const localList = this._getLocalBills();
           localList.unshift(savedBill);
@@ -4112,21 +4152,196 @@ MedHub.api = {
       due_amount: Math.max(0, (Number(billData.grand_total) || 0) - (Number(billData.paid_amount) || 0)),
       payment_status: Number(billData.paid_amount) >= Number(billData.grand_total) ? "PAID" : (Number(billData.paid_amount) > 0 ? "PARTIAL" : "UNPAID"),
       payment_mode: payMode,
+      sales_return_meta: billData.sales_return_meta || null,
       notes: billData.notes || "",
       is_cancelled: false,
       items: itemsList
     };
 
-    this._adjustLocalStock(itemsList, -1);
+    if (!skipStockDeduct) this._adjustLocalStock(itemsList, -1);
 
     localList.unshift(savedBill);
     this._saveLocalBills(localList);
     this._syncBillsMemCache(localList);
     if (MedHub.middleware && typeof MedHub.middleware.enqueueWrite === "function" && MedHub.supabaseClient) {
-      MedHub.middleware.enqueueWrite("billing", "create_bill", { bill: billData }, savedBill.id);
+      MedHub.middleware.enqueueWrite("billing", "create_bill", { bill: billData, skipStockDeduct }, savedBill.id);
     }
     this._notifyDataUpdated("bills:", "medicines:", "batches:");
     return savedBill;
+  },
+
+  async _restoreReturnedBatchesInSupabase(returnedItems) {
+    if (!MedHub.supabaseClient || !Array.isArray(returnedItems) || !returnedItems.length) return;
+    await this._resolveBillItemRefsInSupabase(returnedItems);
+    for (const item of returnedItems) {
+      const qtyAdd = Math.max(0, (Number(item.return_qty ?? item.quantity) || 0) + Math.max(0, Number(item.free_qty) || 0));
+      if (qtyAdd <= 0) continue;
+      const batchIdValid = this._isUuid(item._resolvedBatchId || item.batch_id) ? (item._resolvedBatchId || item.batch_id) : null;
+      const medIdValid = this._isUuid(item._resolvedMedId || item.medicine_id) ? (item._resolvedMedId || item.medicine_id) : null;
+      if (batchIdValid) {
+        try {
+          const { data: curB } = await MedHub.supabaseClient
+            .from("medicine_batches")
+            .select("quantity")
+            .eq("id", batchIdValid)
+            .maybeSingle();
+          if (curB) {
+            await this._patchBatchQtyInSupabase(batchIdValid, (Number(curB.quantity) || 0) + qtyAdd);
+            continue;
+          }
+        } catch (e) {}
+      }
+      if (medIdValid) {
+        await this.addStockBatch(medIdValid, {
+          batch_no: item.batch_no || "RET-" + Date.now().toString().slice(-4),
+          expiry_date: item.expiry_date || "2028-12",
+          quantity: qtyAdd,
+          purchase_price: 0,
+          selling_price: Number(item.rate || item.mrp || 0)
+        });
+      }
+    }
+  },
+
+  async processBillSalesReturn(origBill, returnPayload) {
+    this._ensureCacheContext();
+    if (!origBill) return null;
+    const returnedItems = Array.isArray(returnPayload?.returnedItems) ? returnPayload.returnedItems : [];
+    const keptItems = Array.isArray(returnPayload?.keptItems) ? returnPayload.keptItems : [];
+    if (!returnedItems.length) return null;
+
+    const totalReturnQty = Number(returnedItems.reduce((s, it) => s + Math.max(0, Number(it.return_qty ?? it.quantity) || 0), 0).toFixed(4));
+    const returnAmount = Number(Number(returnPayload.returnAmount || 0).toFixed(2));
+    const refundAmount = Number(Number(returnPayload.refundAmount || 0).toFixed(2));
+
+    // 1. Restore returned medicine quantities back into stock (cloud + local/cache)
+    const stockRestoreEntries = returnedItems.map(it => ({
+      ...it,
+      quantity: Math.max(0, Number(it.return_qty ?? it.quantity) || 0),
+      free_qty: 0
+    }));
+    await this._restoreReturnedBatchesInSupabase(stockRestoreEntries);
+    this._adjustLocalStock(stockRestoreEntries, +1);
+
+    const retItemsMeta = returnedItems.map(it => ({
+      medicine_id: it.medicine_id || null,
+      batch_id: it.batch_id || null,
+      medicine_name: it.medicine_name || it.name || "Medicine",
+      name: it.name || it.medicine_name || "Medicine",
+      batch_no: it.batch_no || "",
+      expiry_date: it.expiry_date || "",
+      return_qty: Math.max(0, Number(it.return_qty ?? it.quantity) || 0),
+      rate: Number(it.rate) || 0,
+      discount_percent: Number(it.discount_percent || 0),
+      return_amount: Number(it.return_amount || 0)
+    }));
+
+    // 2. Generate New Revised Bill (with kept items, or ₹0 Return Credit Receipt if 100% returned)
+    const revNotesBase = String(returnPayload.notes || origBill.notes || "").trim();
+    const newBillMeta = {
+      returned_from_bill_no: origBill.bill_no,
+      is_return_revision: true,
+      returned_items: retItemsMeta,
+      total_return_qty: totalReturnQty,
+      return_amount: returnAmount,
+      refund_amount: refundAmount,
+      original_grand_total: Number(origBill.grand_total) || 0,
+      original_paid_amount: Number(origBill.paid_amount) || 0
+    };
+
+    let newBill = null;
+    if (keptItems.length > 0) {
+      newBill = await this.createBill({
+        customer_name: origBill.customer_name || "Walk-in Customer",
+        customer_mobile: origBill.customer_mobile || "",
+        patient_address: origBill.patient_address || "",
+        doctor_name: origBill.doctor_name || "",
+        doctor_phone: origBill.doctor_phone || "",
+        doctor_hospital: origBill.doctor_hospital || "",
+        subtotal: Number(returnPayload.subtotal || 0),
+        discount: Number(returnPayload.discount || 0),
+        gst_amount: Number(returnPayload.gstAmount || 0),
+        grand_total: Number(returnPayload.grandTotal || 0),
+        paid_amount: Number(returnPayload.paidAmount || 0),
+        payment_mode: origBill.payment_mode || "CASH",
+        notes: revNotesBase,
+        sales_return_meta: newBillMeta,
+        items: keptItems
+      }, { skipStockDeduct: true });
+    } else {
+      newBill = {
+        id: "ret-" + Date.now(),
+        bill_no: origBill.bill_no,
+        bill_date: new Date().toISOString(),
+        customer_name: origBill.customer_name || "Walk-in Customer",
+        customer_mobile: origBill.customer_mobile || "",
+        patient_address: origBill.patient_address || "",
+        doctor_name: origBill.doctor_name || "",
+        doctor_phone: origBill.doctor_phone || "",
+        subtotal: 0,
+        discount: 0,
+        gst_amount: 0,
+        grand_total: 0,
+        paid_amount: 0,
+        due_amount: 0,
+        payment_status: "RETURNED",
+        payment_mode: origBill.payment_mode || "CASH",
+        notes: revNotesBase,
+        sales_return_meta: newBillMeta,
+        items: []
+      };
+    }
+
+    // 3. Supersede original bill & embed return source metadata for live Stock & Dashboard tracking
+    const origReturnMeta = {
+      is_return_source: true,
+      returned_at: new Date().toISOString(),
+      replaced_by_bill_no: keptItems.length > 0 ? newBill.bill_no : null,
+      returned_items: retItemsMeta,
+      total_return_qty: totalReturnQty,
+      return_amount: returnAmount,
+      refund_amount: refundAmount
+    };
+    const origId = origBill.id || origBill.bill_no;
+    const cancelReason = keptItems.length > 0
+      ? `Sales Return -> Revised Bill #${newBill.bill_no}`
+      : `Full Sales Return (Refund ${MedHub.rupee ? MedHub.rupee(refundAmount) : refundAmount})`;
+
+    const origPackedNotes = this._packNotesWithDocPhone(origBill.notes || "", origBill.doctor_phone, origReturnMeta);
+    if (MedHub.supabaseClient && this._isUuid(String(origId))) {
+      try {
+        await MedHub.supabaseClient
+          .from("bills")
+          .update({
+            is_cancelled: true,
+            cancel_reason: cancelReason,
+            notes: origPackedNotes
+          })
+          .eq("id", origId);
+      } catch (e) {}
+    }
+
+    const billsList = this._getLocalBills();
+    const oIdx = billsList.findIndex(b => String(b.id) === String(origId) || String(b.bill_no) === String(origBill.bill_no));
+    if (oIdx >= 0) {
+      billsList[oIdx] = {
+        ...billsList[oIdx],
+        is_cancelled: true,
+        cancel_reason: cancelReason,
+        sales_return_meta: origReturnMeta
+      };
+    }
+    this._saveLocalBills(billsList);
+    this._syncBillsMemCache(billsList);
+    this._notifyDataUpdated("bills:", "medicines:", "batches:");
+
+    return {
+      newBill,
+      originalBill: oIdx >= 0 ? billsList[oIdx] : origBill,
+      returnedQty: totalReturnQty,
+      returnAmount,
+      refundAmount
+    };
   },
 
   async updateBill(billIdOrNo, billData) {

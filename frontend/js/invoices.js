@@ -12,9 +12,10 @@ MedHub.invoices = {
   async render(container) {
     this.billsList = await MedHub.api.getBills();
 
-    const totalBills = this.billsList.length;
-    const totalSales = this.billsList.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
-    const totalDue = this.billsList.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
+    const activeBills = this.billsList.filter(b => !b?.is_cancelled);
+    const totalBills = activeBills.length;
+    const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
+    const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("invoices");
 
@@ -130,14 +131,22 @@ MedHub.invoices = {
       const grand = Number(b.grand_total) || 0;
       const paid = Number(b.paid_amount) || 0;
       const due = Math.max(0, b.due_amount !== undefined ? Number(b.due_amount) : (grand - paid));
+      const isReturnedSource = Boolean(b.is_cancelled || b.sales_return_meta?.is_return_source);
+      const isRevisedFromReturn = Boolean(b.sales_return_meta?.returned_from_bill_no);
       const isPaid = paid >= grand && grand > 0 ? true : (due === 0);
       const isPartial = paid > 0 && due > 0;
-      const statusBadge = isPaid ? `<span class="badge-status status-paid">PAID</span>` :
-        (isPartial ? `<span class="badge-status status-low">PARTIAL</span>` : `<span class="badge-status status-out">UNPAID</span>`);
+      const statusBadge = isReturnedSource
+        ? `<span class="badge-status status-out" title="${b.cancel_reason || 'Returned'}">RETURNED${b.sales_return_meta?.replaced_by_bill_no ? ` → #${b.sales_return_meta.replaced_by_bill_no}` : ""}</span>`
+        : (isPaid
+          ? `<span class="badge-status status-paid">PAID</span>`
+          : (isPartial ? `<span class="badge-status status-low">PARTIAL</span>` : `<span class="badge-status status-out">UNPAID</span>`));
 
       return `
-        <tr>
-          <td><strong>#${b.bill_no}</strong></td>
+        <tr style="${isReturnedSource ? 'opacity: 0.72; background: #fffafa;' : ''}">
+          <td>
+            <strong>#${b.bill_no}</strong>
+            ${isRevisedFromReturn ? `<div class="sub-text" style="color:#b91c1c;font-weight:700;">From #${b.sales_return_meta.returned_from_bill_no} (Ret -₹${Number(b.sales_return_meta.return_amount || 0).toFixed(2)})</div>` : ""}
+          </td>
           <td>${new Date(b.bill_date).toLocaleDateString("en-IN", { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
           <td>
             <strong>${b.customer_name || "Walk-in Customer"}</strong>
@@ -146,12 +155,17 @@ MedHub.invoices = {
           <td>${b.doctor_name || "—"}</td>
           <td><strong>${MedHub.rupee(grand)}</strong></td>
           <td>${MedHub.rupee(paid)}</td>
-          <td style="${due > 0 ? 'color:#ef4444;font-weight:700;' : ''}">${MedHub.rupee(due)}</td>
+          <td style="${due > 0 && !isReturnedSource ? 'color:#ef4444;font-weight:700;' : ''}">${isReturnedSource ? "₹0.00" : MedHub.rupee(due)}</td>
           <td>${statusBadge}</td>
           <td class="cell-nowrap table-actions-cell" style="justify-content: center;">
             <button type="button" class="btn-outline-sm btn-view-invoice" data-id="${b.id || b.bill_no}" title="Print / View Invoice">
               ${MedHub.icons.print} Print
             </button>
+            ${!isReturnedSource ? `
+              <button type="button" class="btn-action-return btn-return-invoice" data-id="${b.id || b.bill_no}" title="Return Medicines, Add Back to Stock & Generate Revised Bill">
+                ↩ Return
+              </button>
+            ` : ""}
             ${canEdit ? `
               <button type="button" class="btn-action-edit btn-edit-invoice" data-id="${b.id || b.bill_no}" title="Edit Invoice & Items">
                 ✏️ Edit
@@ -167,9 +181,10 @@ MedHub.invoices = {
   },
 
   updateStatsAndTable() {
-    const totalBills = this.billsList.length;
-    const totalSales = this.billsList.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
-    const totalDue = this.billsList.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
+    const activeBills = this.billsList.filter(b => !b?.is_cancelled);
+    const totalBills = activeBills.length;
+    const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
+    const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
 
     const cEl = document.getElementById("bills-kpi-count");
     const sEl = document.getElementById("bills-kpi-sales");
@@ -244,6 +259,19 @@ MedHub.invoices = {
         return;
       }
 
+      const returnBtn = e.target.closest(".btn-return-invoice");
+      if (returnBtn) {
+        const id = returnBtn.dataset.id;
+        const bill = self.billsList.find(b => String(b.id) === String(id) || String(b.bill_no) === String(id));
+        if (bill) {
+          if (!(await MedHub.api.requireEditSecurityAuth(`Sales Return for Invoice #${bill.bill_no}`, "invoices"))) return;
+          self.openSalesReturnModal(bill);
+        } else {
+          MedHub.toast("Invoice return karne ke liye data nahi mila", "warning");
+        }
+        return;
+      }
+
       const editBtn = e.target.closest(".btn-edit-invoice");
       if (editBtn) {
         const id = editBtn.dataset.id;
@@ -281,6 +309,314 @@ MedHub.invoices = {
         MedHub.toast(`Invoice #${bill.bill_no} permanently delete ho gaya aur stock restore ho gaya.`, "success");
       }
     });
+  },
+
+  // ==========================================================================
+  // SALES RETURN & REVISED BILL GENERATOR (Returns Stock + Generates New Bill)
+  // ==========================================================================
+  calculateSalesReturnBreakdown(bill, returnQtyMap = {}) {
+    const rawItems = (bill?.items && bill.items.length) ? bill.items : (bill?.bill_items || []);
+    const origSub = rawItems.reduce((s, it) => s + (Number(it.line_total) || ((Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discount_percent ?? it.discount ?? 0) / 100)))), 0);
+    const origDisc = Math.max(0, Number(bill?.discount) || 0);
+    const origGst = Math.max(0, Number(bill?.gst_amount) || 0);
+    const origGrand = Math.max(0, Number(bill?.grand_total ?? (origSub - origDisc + origGst)) || 0);
+    const origPaid = Math.max(0, Number(bill?.paid_amount) || 0);
+
+    const returnedItems = [];
+    const keptItems = [];
+    let returnedSub = 0;
+    let keptSub = 0;
+    let totalReturnQty = 0;
+
+    rawItems.forEach((it, idx) => {
+      const billedQty = Math.max(0, Number(it.quantity) || 0);
+      const reqRet = Math.min(billedQty, Math.max(0, Number(returnQtyMap[idx] ?? 0) || 0));
+      const keptQty = Number(Math.max(0, billedQty - reqRet).toFixed(4));
+      const rate = Number(it.rate) || 0;
+      const discPct = Math.min(100, Math.max(0, Number(it.discount_percent ?? it.discount ?? 0)));
+      const origLine = Number(it.line_total !== undefined && it.line_total !== null
+        ? Number(it.line_total)
+        : (billedQty * rate * (1 - discPct / 100)));
+      const unitNet = billedQty > 0 ? (origLine / billedQty) : (rate * (1 - discPct / 100));
+      const retAmt = Number((reqRet * unitNet).toFixed(2));
+      const keptAmt = Number((keptQty * unitNet).toFixed(2));
+
+      if (reqRet > 0) {
+        totalReturnQty = Number((totalReturnQty + reqRet).toFixed(4));
+        returnedSub += retAmt;
+        returnedItems.push({
+          ...it,
+          quantity: reqRet,
+          return_qty: reqRet,
+          return_amount: retAmt
+        });
+      }
+      if (keptQty > 0) {
+        keptSub += keptAmt;
+        keptItems.push({
+          ...it,
+          quantity: keptQty,
+          line_total: keptAmt
+        });
+      }
+    });
+
+    const ratioKept = origSub > 0 ? Math.min(1, Math.max(0, keptSub / origSub)) : (keptItems.length ? 1 : 0);
+    const newDisc = Number((origDisc * ratioKept).toFixed(2));
+    const newGst = Number((origGst * ratioKept).toFixed(2));
+    const newGrand = keptItems.length > 0 ? Math.max(0, Number((keptSub - newDisc + newGst).toFixed(2))) : 0;
+    const returnAmount = Math.max(0, Number((origGrand - newGrand).toFixed(2)));
+    const newPaid = keptItems.length > 0 ? Math.min(origPaid, newGrand) : 0;
+    const refundAmount = Math.max(0, Number((origPaid - newPaid).toFixed(2)));
+    const balanceDue = Math.max(0, Number((newGrand - newPaid).toFixed(2)));
+
+    return {
+      returnedItems,
+      keptItems,
+      totalReturnQty,
+      returnedSub: Number(returnedSub.toFixed(2)),
+      keptSub: Number(keptSub.toFixed(2)),
+      newDisc,
+      newGst,
+      newGrand,
+      returnAmount,
+      origGrand,
+      origPaid,
+      newPaid,
+      refundAmount,
+      balanceDue
+    };
+  },
+
+  openSalesReturnModal(bill) {
+    const modalWrap = document.getElementById("edit-invoice-modal-wrap");
+    if (!modalWrap || !bill) return;
+    const self = this;
+    const rawItems = (bill.items && bill.items.length) ? bill.items : (bill.bill_items || []);
+    const returnQtyMap = {};
+    rawItems.forEach((_it, idx) => { returnQtyMap[idx] = 0; });
+
+    modalWrap.innerHTML = `
+      <div class="modal-overlay" id="sr-modal-overlay">
+        <div class="modal-box" style="max-width: 920px; width: 95vw; max-height: 92vh; display: flex; flex-direction: column;">
+          <div class="modal-header-dialog" style="background: #fef2f2; border-bottom: 1.5px solid #fecaca;">
+            <div>
+              <h3 class="modal-dialog-title" style="color: #991b1b; margin: 0;">↩ Customer Sales Return — Bill #${bill.bill_no}</h3>
+              <p style="margin: 3px 0 0; font-size: 12px; color: #7f1d1d;">
+                Customer: <strong>${bill.customer_name || "Walk-in Customer"}</strong> • Paid: <strong>${MedHub.rupee(bill.paid_amount || 0)}</strong> • Returned qty auto-adds to Stock &amp; generates revised bill
+              </p>
+            </div>
+            <button type="button" class="btn-dialog-close" id="btn-close-sr-modal">${MedHub.icons.close}</button>
+          </div>
+
+          <div class="modal-dialog-body" style="padding: 18px 22px; overflow-y: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+              <strong style="font-size: 13px; color: var(--black-deep);">Select Medicines &amp; Quantities to Return</strong>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn-outline-sm" id="btn-sr-return-all">↩ Return All Items</button>
+                <button type="button" class="btn-outline-sm" id="btn-sr-reset">↺ Reset</button>
+              </div>
+            </div>
+
+            <div style="border: 1px solid var(--cream-border); border-radius: 8px; overflow-x: auto;">
+              <table class="data-table" style="font-size: 12.5px;">
+                <thead>
+                  <tr style="background: #f8fafc;">
+                    <th>Medicine</th>
+                    <th>Batch</th>
+                    <th style="text-align: center;">Billed Qty</th>
+                    <th style="text-align: right;">Rate</th>
+                    <th style="text-align: center;">Dis%</th>
+                    <th style="width: 115px; text-align: center; color: #b91c1c;">Return Qty</th>
+                    <th style="text-align: center;">Kept Qty</th>
+                    <th style="text-align: right;">Return Amt</th>
+                    <th style="text-align: right;">New Line Amt</th>
+                  </tr>
+                </thead>
+                <tbody id="sr-items-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="form-group" style="margin-top: 12px;">
+              <label class="form-label">Return Reason / Notes</label>
+              <input type="text" id="sr-notes" class="input-field" placeholder="e.g. Patient returned unused strips, doctor changed medicine..." />
+            </div>
+
+            <div class="pur-summary-banner" id="sr-summary-box" style="margin-top: 14px;">
+              <div class="pur-summary-stat">
+                <span class="pur-stat-label">Returned to Stock</span>
+                <span class="pur-stat-val" style="color: #059669;" id="sr-sum-qty">+0 units</span>
+              </div>
+              <div class="pur-summary-stat">
+                <span class="pur-stat-label">Return Credit</span>
+                <span class="pur-stat-val" style="color: #dc2626;" id="sr-sum-ret-amt">-₹0.00</span>
+              </div>
+              <div class="pur-summary-stat">
+                <span class="pur-stat-label">New Bill Total</span>
+                <span class="pur-stat-val" style="color: #1d4ed8;" id="sr-sum-new-total">${MedHub.rupee(bill.grand_total || 0)}</span>
+              </div>
+              <div class="pur-summary-stat">
+                <span class="pur-stat-label" id="sr-sum-settle-lbl">Refund / Balance</span>
+                <span class="pur-stat-val" id="sr-sum-settle-val">₹0.00</span>
+              </div>
+            </div>
+
+            <div class="modal-dialog-footer" style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="button" class="btn-dialog-cancel" id="btn-cancel-sr-modal">Cancel</button>
+              <button type="button" class="btn-outline" id="btn-sr-save-only">Save Return &amp; Update Stock</button>
+              <button type="button" class="btn-dialog-save" id="btn-sr-save-print" style="background: #2563eb !important; color: #fff !important;">
+                💾 Confirm Return &amp; Generate New Bill (Print)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const tbody = document.getElementById("sr-items-tbody");
+    const closeModal = () => { modalWrap.innerHTML = ""; };
+    document.getElementById("btn-close-sr-modal")?.addEventListener("click", closeModal);
+    document.getElementById("btn-cancel-sr-modal")?.addEventListener("click", closeModal);
+
+    const renderReturnRows = () => {
+      if (!tbody) return;
+      tbody.innerHTML = rawItems.map((it, idx) => {
+        const billed = Math.max(0, Number(it.quantity) || 0);
+        const retVal = Math.min(billed, Math.max(0, Number(returnQtyMap[idx] ?? 0) || 0));
+        const kept = Number(Math.max(0, billed - retVal).toFixed(4));
+        const rate = Number(it.rate) || 0;
+        const disc = Number(it.discount_percent ?? it.discount ?? 0);
+        const origLine = Number(it.line_total ?? (billed * rate * (1 - disc / 100)));
+        const unitNet = billed > 0 ? (origLine / billed) : 0;
+        return `
+          <tr>
+            <td><strong>${it.medicine_name || it.name}</strong></td>
+            <td><code>${it.batch_no || "—"}</code></td>
+            <td style="text-align: center; font-weight: 700;">${billed}</td>
+            <td style="text-align: right;">₹${rate.toFixed(2)}</td>
+            <td style="text-align: center;">${disc}%</td>
+            <td style="text-align: center;">
+              <input type="number" class="input-field sr-ret-qty-input" data-idx="${idx}" min="0" max="${billed}" step="1" value="${retVal}" style="width: 82px; text-align: center; font-weight: 800; color: #b91c1c; padding: 4px 6px;" />
+            </td>
+            <td style="text-align: center; font-weight: 700; color: #1d4ed8;">${kept}</td>
+            <td style="text-align: right; color: #dc2626; font-weight: 700;">-${MedHub.rupee(retVal * unitNet)}</td>
+            <td style="text-align: right; font-weight: 700;">${MedHub.rupee(kept * unitNet)}</td>
+          </tr>
+        `;
+      }).join("");
+      updateReturnSummary();
+    };
+
+    const updateReturnSummary = () => {
+      const calc = self.calculateSalesReturnBreakdown(bill, returnQtyMap);
+      const qEl = document.getElementById("sr-sum-qty");
+      const rEl = document.getElementById("sr-sum-ret-amt");
+      const tEl = document.getElementById("sr-sum-new-total");
+      const sLbl = document.getElementById("sr-sum-settle-lbl");
+      const sVal = document.getElementById("sr-sum-settle-val");
+      if (qEl) qEl.innerText = `+${calc.totalReturnQty} units`;
+      if (rEl) rEl.innerText = `-${MedHub.rupee(calc.returnAmount)}`;
+      if (tEl) tEl.innerText = MedHub.rupee(calc.newGrand);
+      if (sLbl && sVal) {
+        if (calc.refundAmount > 0) {
+          sLbl.innerText = "Refund to Customer";
+          sVal.style.color = "#059669";
+          sVal.innerText = MedHub.rupee(calc.refundAmount);
+        } else {
+          sLbl.innerText = "Remaining Balance Due";
+          sVal.style.color = calc.balanceDue > 0 ? "#dc2626" : "#0f172a";
+          sVal.innerText = MedHub.rupee(calc.balanceDue);
+        }
+      }
+      return calc;
+    };
+
+    tbody?.addEventListener("input", (ev) => {
+      const inp = ev.target.closest(".sr-ret-qty-input");
+      if (!inp) return;
+      const idx = Number(inp.dataset.idx);
+      const billed = Math.max(0, Number(rawItems[idx]?.quantity) || 0);
+      let v = Math.max(0, Number(inp.value) || 0);
+      if (v > billed) {
+        v = billed;
+        inp.value = billed;
+      }
+      returnQtyMap[idx] = v;
+      const row = inp.closest("tr");
+      const rate = Number(rawItems[idx]?.rate) || 0;
+      const disc = Number(rawItems[idx]?.discount_percent ?? rawItems[idx]?.discount ?? 0);
+      const origLine = Number(rawItems[idx]?.line_total ?? (billed * rate * (1 - disc / 100)));
+      const unitNet = billed > 0 ? (origLine / billed) : 0;
+      const kept = Math.max(0, Number((billed - v).toFixed(4)));
+      if (row) {
+        const tds = row.querySelectorAll("td");
+        if (tds[6]) tds[6].innerText = String(kept);
+        if (tds[7]) tds[7].innerText = `-${MedHub.rupee(v * unitNet)}`;
+        if (tds[8]) tds[8].innerText = MedHub.rupee(kept * unitNet);
+      }
+      updateReturnSummary();
+    });
+
+    document.getElementById("btn-sr-return-all")?.addEventListener("click", () => {
+      rawItems.forEach((it, idx) => { returnQtyMap[idx] = Math.max(0, Number(it.quantity) || 0); });
+      renderReturnRows();
+    });
+
+    document.getElementById("btn-sr-reset")?.addEventListener("click", () => {
+      rawItems.forEach((_it, idx) => { returnQtyMap[idx] = 0; });
+      renderReturnRows();
+    });
+
+    const handleConfirmReturn = async (printNewBill = true) => {
+      const calc = updateReturnSummary();
+      if (calc.totalReturnQty <= 0 || !calc.returnedItems.length) {
+        MedHub.toast("Kripya kam se kam 1 medicine ki Return Qty darj karein.", "warning");
+        return;
+      }
+
+      const btnPrint = document.getElementById("btn-sr-save-print");
+      const btnOnly = document.getElementById("btn-sr-save-only");
+      if (btnPrint) { btnPrint.disabled = true; if (printNewBill) btnPrint.innerText = "Processing Return..."; }
+      if (btnOnly) { btnOnly.disabled = true; if (!printNewBill) btnOnly.innerText = "Processing..."; }
+
+      const notesVal = document.getElementById("sr-notes")?.value.trim() || "";
+      const res = await MedHub.api.processBillSalesReturn(bill, {
+        returnedItems: calc.returnedItems,
+        keptItems: calc.keptItems,
+        subtotal: calc.keptSub,
+        discount: calc.newDisc,
+        gstAmount: calc.newGst,
+        grandTotal: calc.newGrand,
+        paidAmount: calc.newPaid,
+        returnAmount: calc.returnAmount,
+        refundAmount: calc.refundAmount,
+        notes: notesVal
+      });
+
+      if (res && res.newBill) {
+        closeModal();
+        self.billsList = await MedHub.api.getBills();
+        self.updateStatsAndTable();
+        MedHub.toast(
+          calc.keptItems.length > 0
+            ? `Return done! +${calc.returnedQty} stock restored & New Revised Bill #${res.newBill.bill_no} generated.`
+            : `Full return done! +${calc.returnedQty} stock restored (Refund ${MedHub.rupee(calc.refundAmount)}).`,
+          "success"
+        );
+        if (printNewBill && MedHub.billing?.showInvoiceModal) {
+          MedHub.billing.showInvoiceModal(res.newBill);
+        }
+      } else {
+        MedHub.toast("Sales Return process karne me samasya aayi", "error");
+        if (btnPrint) { btnPrint.disabled = false; btnPrint.innerText = "💾 Confirm Return & Generate New Bill (Print)"; }
+        if (btnOnly) { btnOnly.disabled = false; btnOnly.innerText = "Save Return & Update Stock"; }
+      }
+    };
+
+    document.getElementById("btn-sr-save-print")?.addEventListener("click", () => handleConfirmReturn(true));
+    document.getElementById("btn-sr-save-only")?.addEventListener("click", () => handleConfirmReturn(false));
+
+    renderReturnRows();
   },
 
   // ==========================================================================

@@ -1764,6 +1764,22 @@ MedHub.billing = {
     }).replace(/\//g, "-");
 
     const items = (bill.items && bill.items.length) ? bill.items : (bill.bill_items || []);
+    const retMeta = bill.sales_return_meta || null;
+    const retItemsList = Array.isArray(retMeta?.returned_items) ? retMeta.returned_items : [];
+    const salesReturnReceiptHtml = retMeta && retItemsList.length ? `
+      <div class="classic-return-box" style="border: 1px dashed #b91c1c; background: #fff5f5; padding: 6px 8px; margin: 6px 0; border-radius: 4px; font-size: 11px;">
+        <div style="font-weight: 800; color: #991b1b; margin-bottom: 3px;">
+          ↩ SALES RETURN ADJUSTMENT ${retMeta.returned_from_bill_no ? `(Original Bill #${retMeta.returned_from_bill_no})` : ""}
+        </div>
+        <div style="color: #7f1d1d;">
+          ${retItemsList.map(r => `${r.medicine_name || r.name} (Ret: ${r.return_qty ?? r.quantity} = -₹${Number(r.return_amount || 0).toFixed(2)})`).join(" • ")}
+        </div>
+        <div style="margin-top: 3px; font-weight: 700; color: #0f172a;">
+          Return Credit: -₹${Number(retMeta.return_amount || 0).toFixed(2)}
+          ${Number(retMeta.refund_amount) > 0 ? ` &nbsp;|&nbsp; Refund to Customer: ₹${Number(retMeta.refund_amount).toFixed(2)}` : ""}
+        </div>
+      </div>
+    ` : "";
     const fullAddressLine = [store.address, store.city, store.state].filter(Boolean).join(", ") + (store.pincode ? ` - ${store.pincode}` : "");
     const stripSec = MedHub.api && typeof MedHub.api._stripSecurityMarker === "function"
       ? (v) => MedHub.api._stripSecurityMarker(v)
@@ -1926,6 +1942,7 @@ MedHub.billing = {
                 </div>
 
                 <!-- TOTAL & AMOUNT IN WORDS -->
+                ${salesReturnReceiptHtml}
                 ${(Number(bill.discount) > 0 || Number(bill.gst_amount) > 0 || !isPaid) ? `
                   <div class="classic-summary-breakdown">
                     <div class="classic-summary-line">
@@ -2037,6 +2054,7 @@ MedHub.billing = {
                   </div>
                 ` : ""}
 
+                ${salesReturnReceiptHtml}
                 <div class="digital-total-banner">
                   <div class="total-txt">Grand Total:</div>
                   <div class="total-num">₹${Number(bill.grand_total).toFixed(2)}</div>
