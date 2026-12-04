@@ -42,11 +42,49 @@ async function upsertCustomer(ctx, billData) {
   return row?.id || null;
 }
 
-function packNotes(notes, docPhone) {
-  const clean = String(notes || "").trim();
+function packNotes(notes, docPhone, salesReturnMeta = null, items = null) {
+  const clean = String(notes || "")
+    .replace(/\n?<!--medhub_doc_phone:[^>-]+-->/gi, "")
+    .replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "")
+    .replace(/\n?<!--medhub_sret:[A-Za-z0-9+/=_-]+-->/gi, "")
+    .replace(/\n?<!--medhub_items:[A-Za-z0-9+/=_-]+-->/gi, "")
+    .trim();
+  const tags = [];
   const phone = String(docPhone || "").replace(/\D/g, "").slice(-10);
-  if (!phone) return clean;
-  return `${clean}${clean ? "\n" : ""}<!--medhub_doc_phone:${phone}-->`;
+  if (phone) tags.push(`<!--medhub_doc_phone:${phone}-->`);
+  if (salesReturnMeta && typeof salesReturnMeta === "object") {
+    try {
+      tags.push(`<!--medhub_sret:${Buffer.from(JSON.stringify(salesReturnMeta), "utf8").toString("base64")}-->`);
+    } catch (e) {}
+  }
+  if (Array.isArray(items) && items.length) {
+    try {
+      const compactItems = items.map(it => ({
+        medicine_id: it.medicine_id || null,
+        batch_id: it.batch_id || null,
+        medicine_name: it.medicine_name || it.name || "Medicine",
+        name: it.name || it.medicine_name || "Medicine",
+        batch_no: it.batch_no || "",
+        expiry_date: it.expiry_date || "",
+        pack_size: it.pack_size || "1x10",
+        units_per_pack: it.units_per_pack || undefined,
+        qty_unit: it.qty_unit || "tablet",
+        drug_schedule: it.drug_schedule || "General (OTC / Non-Rx)",
+        salt_composition: it.salt_composition || "",
+        old_mrp: Number(it.old_mrp) || 0,
+        quantity: Math.max(1, Number(it.quantity) || 1),
+        free_qty: Math.max(0, Number(it.free_qty) || 0),
+        mrp: Number(it.mrp ?? it.rate) || 0,
+        rate: Number(it.rate ?? it.mrp) || 0,
+        discount_percent: Number(it.discount_percent ?? it.discount) || 0,
+        gst_percent: Number(it.gst_percent) || 0,
+        line_total: Number(it.line_total) || 0
+      }));
+      tags.push(`<!--medhub_items:${Buffer.from(JSON.stringify(compactItems), "utf8").toString("base64")}-->`);
+    } catch (e) {}
+  }
+  if (!tags.length) return clean;
+  return clean ? `${clean}\n${tags.join("\n")}` : tags.join("\n");
 }
 
 function parsePackSizeUnits(packStr) {
@@ -268,7 +306,7 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
       customer_name: custName,
       customer_mobile: billData.customer_mobile || "",
       payment_mode: payMode,
-      notes: packNotes(billData.notes, billData.doctor_phone) + (billData.sales_return_meta ? `\n<!--medhub_sret:${Buffer.from(JSON.stringify(billData.sales_return_meta), "utf8").toString("base64")}-->` : "")
+      notes: packNotes(billData.notes, billData.doctor_phone, billData.sales_return_meta || null, items)
     };
     if (ctx.storeId) extPayload.store_id = ctx.storeId;
 
@@ -478,7 +516,7 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
 
   const extUpd = {
     ...baseUpd,
-    notes: packNotes(billData.notes, billData.doctor_phone),
+    notes: packNotes(billData.notes, billData.doctor_phone, billData.sales_return_meta || null, items),
     customer_name: custName,
     customer_mobile: billData.customer_mobile || "",
     payment_mode: payMode
@@ -491,10 +529,13 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
     }
   };
 
+  let replaceItemsFailed = rowsToInsert.length < items.length;
   const replaceItems = async () => {
-    await ctx.sbFetch("bill_items", { method: "DELETE", params: { bill_id: `eq.${billId}` } });
+    const delR = await ctx.sbFetch("bill_items", { method: "DELETE", params: { bill_id: `eq.${billId}` } });
+    if (delR.error) replaceItemsFailed = true;
     if (rowsToInsert.length) {
-      await ctx.sbFetch("bill_items", { method: "POST", body: rowsToInsert });
+      const insR = await ctx.sbFetch("bill_items", { method: "POST", body: rowsToInsert });
+      if (insR.error) replaceItemsFailed = true;
     }
   };
 

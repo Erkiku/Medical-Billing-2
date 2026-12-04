@@ -53,7 +53,11 @@ MedHub.billing = {
     }
 
     let editAllow = 0;
-    const editItems = Array.isArray(MedHub.state?.editingBill?.items) ? MedHub.state.editingBill.items : [];
+    const editItems = Array.isArray(MedHub.state?.editingBill?.items)
+      ? MedHub.state.editingBill.items
+      : (Array.isArray(MedHub.state?.editingBill?.original?.items)
+        ? MedHub.state.editingBill.original.items
+        : (Array.isArray(MedHub.state?.editingBill?.original?.bill_items) ? MedHub.state.editingBill.original.bill_items : []));
     for (const oi of editItems) {
       const matchId = medId && oi.medicine_id && String(oi.medicine_id) === String(medId);
       const matchName = medName && norm(oi.medicine_name || oi.name) === medName;
@@ -1590,6 +1594,7 @@ MedHub.billing = {
     MedHub.state.editingBill = {
       id: bill.id || bill.bill_no,
       bill_no: bill.bill_no,
+      items: rawItems.map(it => ({ ...it })),
       original: bill
     };
     this._doctorEditedByUser = true;
@@ -1606,41 +1611,58 @@ MedHub.billing = {
     MedHub.state.paymentMode = mappedMode;
     MedHub.state.discountType = "AMOUNT";
     MedHub.state.discount = Number(bill.discount) || 0;
-    MedHub.state.amountReceived = (bill.paid_amount !== undefined && bill.paid_amount !== null)
-      ? String(Number(bill.paid_amount))
-      : "";
+    const origGrandNum = Number(bill.grand_total);
+    const origPaidNum = Number(bill.paid_amount);
+    const wasFullyPaid = !isNaN(origGrandNum) && origGrandNum > 0 && !isNaN(origPaidNum) && origPaidNum >= (origGrandNum - 0.01) && mappedMode !== "CREDIT";
+    MedHub.state.amountReceived = (wasFullyPaid || bill.paid_amount === undefined || bill.paid_amount === null)
+      ? ""
+      : String(origPaidNum);
     MedHub.state.notes = bill.notes || "";
+    const catalogPool = (MedHub.state?.medicines && MedHub.state.medicines.length)
+      ? MedHub.state.medicines
+      : (MedHub.api?._getLocalMedicines ? MedHub.api._getLocalMedicines() : []);
     MedHub.state.cart = rawItems.map(it => {
       const q = Math.max(1, Number(it.quantity) || 1);
-      const r = Number(it.rate ?? it.mrp ?? 0);
       const disPct = Number(it.discount_percent ?? it.discount ?? 0);
-      const packStr = it.pack_size || "1x10";
+      let r = Number(it.rate ?? it.mrp ?? it.selling_price ?? 0);
+      if (r <= 0 && Number(it.line_total) > 0 && q > 0) {
+        r = Number((Number(it.line_total) / (q * Math.max(0.01, 1 - disPct / 100))).toFixed(2));
+      }
+      const catMed = catalogPool.find(m =>
+        (it.medicine_id && String(m.id) === String(it.medicine_id)) ||
+        (m.name && (it.medicine_name || it.name) && m.name.trim().toLowerCase() === String(it.medicine_name || it.name).trim().toLowerCase())
+      );
+      const packStr = it.pack_size || catMed?.pack_size || "1x10";
       const packInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
-      const net = Number(it.line_total !== undefined && it.line_total !== null
+      const unitsPerPack = Math.max(1, Number(it.units_per_pack || packInfo.unitsPerPack || 10));
+      const net = Number(it.line_total !== undefined && it.line_total !== null && Number(it.line_total) > 0
         ? Number(it.line_total)
         : Math.max(0, (q * r) * (1 - disPct / 100))).toFixed(2);
+      const medStockObj = (catMed && catMed.available_qty !== undefined)
+        ? Number((Number(catMed.available_qty) * unitsPerPack).toFixed(2)) + q + Number(it.free_qty || 0)
+        : (it.max_stock || 9999);
       return {
-        medicine_id: it.medicine_id || null,
+        medicine_id: it.medicine_id || catMed?.id || null,
         batch_id: it.batch_id || null,
-        name: it.medicine_name || it.name || "Medicine",
-        medicine_name: it.medicine_name || it.name || "Medicine",
+        name: it.medicine_name || it.name || catMed?.name || "Medicine",
+        medicine_name: it.medicine_name || it.name || catMed?.name || "Medicine",
         pack_size: packStr,
-        units_per_pack: it.units_per_pack || packInfo.unitsPerPack || 10,
+        units_per_pack: unitsPerPack,
         qty_unit: it.qty_unit || "tablet",
         total_tablets: Number((q + (Number(it.free_qty) || 0)).toFixed(2)),
         batch_no: it.batch_no || "BT-01",
-        expiry_date: it.expiry_date || "",
-        drug_schedule: it.drug_schedule || "General (OTC / Non-Rx)",
-        salt_composition: it.salt_composition || "",
+        expiry_date: it.expiry_date || catMed?.nearest_expiry || "",
+        drug_schedule: it.drug_schedule || catMed?.drug_schedule || "General (OTC / Non-Rx)",
+        salt_composition: it.salt_composition || catMed?.salt_composition || "",
         gst_percent: Number(it.gst_percent || 0),
-        mrp: Number(it.mrp ?? r),
+        mrp: Number(it.mrp ?? r) || r,
         rate: r,
         quantity: q,
         free_qty: Number(it.free_qty || 0),
         discount_percent: disPct,
         line_total: Number(net),
-        max_stock: it.max_stock || 9999,
-        max_stock_is_units: Boolean(it.max_stock_is_units)
+        max_stock: medStockObj,
+        max_stock_is_units: Boolean(catMed && catMed.available_qty !== undefined) || Boolean(it.max_stock_is_units)
       };
     });
     this.inspectedItem = MedHub.state.cart[MedHub.state.cart.length - 1] || null;

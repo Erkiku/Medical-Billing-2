@@ -946,7 +946,11 @@ MedHub.invoices = {
 
       const batches = await MedHub.api.getBatches(med.id);
       const chosenBatch = (batches && batches.length) ? batches[0] : null;
-      const rate = Number(med.selling_rate || (chosenBatch ? chosenBatch.selling_price : med.mrp) || 0);
+      const pStr = med.pack_size || "1x10";
+      const pInfo = MedHub.parsePackSize ? MedHub.parsePackSize(pStr) : { unitsPerPack: 10 };
+      const upp = Math.max(1, pInfo.unitsPerPack || 1);
+      const stripMrp = Number(med.selling_rate || (chosenBatch ? chosenBatch.selling_price : med.mrp) || 0);
+      const rate = upp > 1 ? Number((stripMrp / upp).toFixed(2)) : stripMrp;
 
       editableItems.push({
         medicine_id: med.id,
@@ -955,7 +959,9 @@ MedHub.invoices = {
         name: med.name,
         batch_no: chosenBatch ? chosenBatch.batch_no : "BT-01",
         expiry_date: chosenBatch ? chosenBatch.expiry_date : (med.nearest_expiry || ""),
-        pack_size: med.pack_size || "1x10",
+        pack_size: pStr,
+        units_per_pack: upp,
+        qty_unit: "tablet",
         drug_schedule: med.drug_schedule || "General (OTC / Non-Rx)",
         salt_composition: med.salt_composition || "",
         quantity: 1,
@@ -1000,12 +1006,13 @@ MedHub.invoices = {
 
       const saved = await MedHub.api.updateBill(bill.id || bill.bill_no, updatedPayload);
       if (saved) {
+        const finalSaved = { ...saved, items: Array.isArray(saved.items) && saved.items.length ? saved.items : [...editableItems] };
         closeModal();
         self.billsList = await MedHub.api.getBills();
         self.updateStatsAndTable();
         MedHub.toast(`Invoice #${bill.bill_no} successfully update ho gaya!`, "success");
         if (openPrintAfter && MedHub.billing) {
-          MedHub.billing.showInvoiceModal(saved);
+          MedHub.billing.showInvoiceModal(finalSaved);
         }
       } else {
         MedHub.toast("Invoice update karne me samasya aayi", "error");
