@@ -2470,6 +2470,24 @@ input[type="number"] {
   white-space: nowrap;
 }
 
+.search-item.search-item-out {
+  background: #fff5f5;
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.search-item.search-item-out:hover {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  border-left: 4px solid #dc2626 !important;
+}
+
+.search-item.search-item-out:hover .search-item-name,
+.search-item.search-item-out:hover .search-item-mrp,
+.search-item.search-item-out:hover .search-item-comp {
+  color: #991b1b !important;
+}
+
 .search-no-res {
   padding: 18px;
   text-align: center;

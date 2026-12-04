@@ -14,6 +14,54 @@ MedHub.billing = {
   _lastBillAt: 0,
   _doctorEditedByUser: false,
 
+  getEffectiveStockForMed(med, excludeCartIdx = -1) {
+    if (!med) return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity };
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    const medId = med.medicine_id || med.id;
+    const medName = norm(med.name || med.medicine_name);
+    const catalogPool = (MedHub.state?.medicines && MedHub.state.medicines.length)
+      ? MedHub.state.medicines
+      : (MedHub.api?._getLocalMedicines ? MedHub.api._getLocalMedicines() : []);
+    const catMed = catalogPool.find(m =>
+      (medId && String(m.id) === String(medId)) || (medName && norm(m.name) === medName)
+    );
+    const rawAvail = catMed && catMed.available_qty !== undefined
+      ? Number(catMed.available_qty)
+      : (med.available_qty !== undefined
+        ? Number(med.available_qty)
+        : (med.chosenBatch && med.chosenBatch.quantity !== undefined
+          ? Number(med.chosenBatch.quantity)
+          : (med.max_stock !== undefined && Number(med.max_stock) < 999 ? Number(med.max_stock) : undefined)));
+    if (rawAvail === undefined || Number.isNaN(rawAvail)) {
+      return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity };
+    }
+
+    let editAllow = 0;
+    const editItems = Array.isArray(MedHub.state?.editingBill?.items) ? MedHub.state.editingBill.items : [];
+    for (const oi of editItems) {
+      const matchId = medId && oi.medicine_id && String(oi.medicine_id) === String(medId);
+      const matchName = medName && norm(oi.medicine_name || oi.name) === medName;
+      if (matchId || matchName) {
+        editAllow += (Number(oi.quantity) || 0) + Math.max(0, Number(oi.free_qty) || 0);
+      }
+    }
+
+    let inCartQty = 0;
+    const cartList = Array.isArray(MedHub.state?.cart) ? MedHub.state.cart : [];
+    cartList.forEach((ci, idx) => {
+      if (idx === excludeCartIdx) return;
+      const matchId = medId && ci.medicine_id && String(ci.medicine_id) === String(medId);
+      const matchName = medName && norm(ci.name || ci.medicine_name) === medName;
+      if (matchId || matchName) {
+        inCartQty += (Number(ci.quantity) || 0) + Math.max(0, Number(ci.free_qty) || 0);
+      }
+    });
+
+    const totalStock = Math.max(0, Number((rawAvail + editAllow).toFixed(4)));
+    const remaining = Math.max(0, Number((totalStock - inCartQty).toFixed(4)));
+    return { tracked: true, totalStock, inCartQty, remaining };
+  },
+
   getDefaultStoreDoctor() {
     const liveStore = (MedHub.state && MedHub.state.store) ? MedHub.state.store : {};
     const hasLoggedInStore = Boolean(
@@ -714,8 +762,12 @@ MedHub.billing = {
         return;
       }
       const results = await MedHub.api.searchMedicines(val);
-      currentSearchResults = results || [];
-      highlightedIndex = 0;
+      currentSearchResults = (results || []).slice().sort((a, b) => {
+        const aIn = self.getEffectiveStockForMed(a).remaining > 0 ? 1 : 0;
+        const bIn = self.getEffectiveStockForMed(b).remaining > 0 ? 1 : 0;
+        return bIn - aIn;
+      });
+      highlightedIndex = currentSearchResults.findIndex(m => self.getEffectiveStockForMed(m).remaining > 0);
 
       if (!results || results.length === 0) {
         if (prodDropdown) {
@@ -735,9 +787,11 @@ MedHub.billing = {
         const stripM = Number(m.mrp) > 0 ? Number(m.mrp) : (Number(m.selling_rate) || 0);
         const tabM = pInfo.unitsPerPack > 0 ? (stripM / pInfo.unitsPerPack) : stripM;
         const uLbl = MedHub.getUnitLabels ? MedHub.getUnitLabels(m) : { singular: "tab" };
-        const stStatus = MedHub.computeStockStatus ? MedHub.computeStockStatus(m.available_qty) : (m.available_qty <= 0 ? "out" : (m.available_qty <= 1 ? "low" : "in"));
+        const effRemain = self.getEffectiveStockForMed(m).remaining;
+        const isOut = Number(m.available_qty || 0) <= 0 || effRemain <= 0;
+        const stStatus = isOut ? "out" : (MedHub.computeStockStatus ? MedHub.computeStockStatus(m.available_qty) : (m.available_qty <= 1 ? "low" : "in"));
         return `
-        <div class="search-item ${idx === highlightedIndex ? 'highlighted' : ''}" data-id="${m.id}" data-idx="${idx}">
+        <div class="search-item ${idx === highlightedIndex ? 'highlighted' : ''} ${isOut ? 'search-item-out' : ''}" data-id="${m.id}" data-idx="${idx}" data-out="${isOut ? '1' : '0'}" aria-disabled="${isOut ? 'true' : 'false'}">
           <div class="search-item-left">
             <span class="search-item-name">${m.name}</span>
             <span class="search-item-comp">${m.salt_composition || m.generic_name || m.company || ""}</span>
@@ -747,7 +801,7 @@ MedHub.billing = {
               ${m.drug_schedule || 'General'}
             </span>
             <span class="search-item-stock ${stStatus === 'out' ? 'stock-out' : (stStatus === 'low' ? 'stock-low' : 'stock-in')}">
-              Stock: ${m.available_qty || 0}
+              ${isOut ? 'Out of Stock (0)' : `Stock: ${m.available_qty || 0}`}
             </span>
             <span class="search-item-mrp">₹${tabM.toFixed(2)}/${uLbl.singular}</span>
           </div>
@@ -756,20 +810,28 @@ MedHub.billing = {
       }).join("");
       prodDropdown.style.display = "block";
 
-      const highlightedEl = prodDropdown.querySelector(`.search-item[data-idx="${highlightedIndex}"]`);
+      const highlightedEl = highlightedIndex >= 0 ? prodDropdown.querySelector(`.search-item[data-idx="${highlightedIndex}"]`) : null;
       if (highlightedEl && highlightedIndex > 0 && prodDropdown.scrollHeight > prodDropdown.clientHeight) {
         const scrollTask = () => highlightedEl.scrollIntoView({ block: "nearest" });
         if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollTask);
         else scrollTask();
       }
-      if (currentSearchResults[highlightedIndex]) {
+      if (highlightedIndex >= 0 && currentSearchResults[highlightedIndex]) {
         previewMatchedMedicine(currentSearchResults[highlightedIndex].name);
+      } else if (currentSearchResults[0]) {
+        previewMatchedMedicine(currentSearchResults[0].name);
       }
 
       prodDropdown.querySelectorAll(".search-item").forEach(itemEl => {
         itemEl.addEventListener("click", () => {
           const idx = Number(itemEl.dataset.idx);
-          selectMargProduct(currentSearchResults[idx]);
+          const picked = currentSearchResults[idx];
+          if (itemEl.dataset.out === "1" || (picked && self.getEffectiveStockForMed(picked).remaining <= 0)) {
+            MedHub.toast(`⛔ ${picked?.name || "Medicine"} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+            focusAndSelect(prodInput);
+            return;
+          }
+          selectMargProduct(picked);
         });
       });
     };
@@ -791,6 +853,13 @@ MedHub.billing = {
     // Populate Marg Item Row from selected medicine (with per-tablet MRP & live inspector)
     const selectMargProduct = async (med) => {
       if (!med) return;
+      const stockCheck = self.getEffectiveStockForMed(med);
+      if (stockCheck.tracked && stockCheck.remaining <= 0) {
+        MedHub.toast(`⛔ ${med.name} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+        currentSelectedMed = null;
+        focusAndSelect(prodInput);
+        return;
+      }
       if (!med.chosenBatch) {
         const cachedB = pickCachedBatchForMed(med);
         if (cachedB) med.chosenBatch = cachedB;
@@ -864,19 +933,35 @@ MedHub.billing = {
     prodInput?.addEventListener("keydown", (e) => {
       if (e.shiftKey) return;
       if (prodDropdown && prodDropdown.style.display !== "none" && currentSearchResults.length > 0) {
+        const findNextStockIdx = (start, step) => {
+          const n = currentSearchResults.length;
+          for (let i = 1; i <= n; i++) {
+            const candidate = (start + i * step + n) % n;
+            if (self.getEffectiveStockForMed(currentSearchResults[candidate]).remaining > 0) return candidate;
+          }
+          return -1;
+        };
         if (e.key === "ArrowDown") {
           e.preventDefault();
-          highlightedIndex = (highlightedIndex + 1) % currentSearchResults.length;
+          const nextIdx = findNextStockIdx(highlightedIndex < 0 ? -1 : highlightedIndex, 1);
+          highlightedIndex = nextIdx >= 0 ? nextIdx : (highlightedIndex + 1) % currentSearchResults.length;
           renderMargDropdown();
           return;
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
-          highlightedIndex = (highlightedIndex - 1 + currentSearchResults.length) % currentSearchResults.length;
+          const prevIdx = findNextStockIdx(highlightedIndex < 0 ? 0 : highlightedIndex, -1);
+          highlightedIndex = prevIdx >= 0 ? prevIdx : (highlightedIndex - 1 + currentSearchResults.length) % currentSearchResults.length;
           renderMargDropdown();
           return;
         } else if (e.key === "Enter") {
           e.preventDefault();
-          selectMargProduct(currentSearchResults[highlightedIndex]);
+          const chosen = highlightedIndex >= 0 ? currentSearchResults[highlightedIndex] : currentSearchResults[0];
+          if (chosen && self.getEffectiveStockForMed(chosen).remaining <= 0) {
+            MedHub.toast(`⛔ ${chosen.name} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+            focusAndSelect(prodInput);
+            return;
+          }
+          if (chosen) selectMargProduct(chosen);
           return;
         } else if (e.key === "Escape") {
           prodDropdown.style.display = "none";
@@ -956,17 +1041,43 @@ MedHub.billing = {
       const exp = expInput?.value?.trim() || "11/28";
       const net = Math.max(0, Number((q * r * (1 - disPct / 100)).toFixed(2)));
 
+      if (currentSelectedMed && String(currentSelectedMed.name || "").trim().toLowerCase() !== prodName.toLowerCase()) {
+        currentSelectedMed = null;
+      }
+      const catalogPool = (MedHub.state.medicines && MedHub.state.medicines.length)
+        ? MedHub.state.medicines
+        : (MedHub.api?._getLocalMedicines ? MedHub.api._getLocalMedicines() : []);
       const medMatch = !currentSelectedMed
-        ? (MedHub.state.medicines || []).find(m => m.name && m.name.toLowerCase() === prodName.toLowerCase())
+        ? (catalogPool.find(m => m.name && m.name.toLowerCase() === prodName.toLowerCase())
+          || (currentSearchResults || []).find(m => m.name && m.name.toLowerCase() === prodName.toLowerCase()))
         : null;
       const resolvedMed = currentSelectedMed || medMatch;
+      const stockInfo = resolvedMed ? self.getEffectiveStockForMed(resolvedMed) : { tracked: false, totalStock: Infinity, remaining: Infinity };
+      if (resolvedMed && stockInfo.tracked) {
+        if (stockInfo.totalStock <= 0 || stockInfo.remaining <= 0) {
+          MedHub.toast(`⛔ ${resolvedMed.name || prodName} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+          currentSelectedMed = null;
+          if (prodDropdown) prodDropdown.style.display = "none";
+          focusAndSelect(prodInput);
+          return;
+        }
+        if ((q + freeQty) > stockInfo.remaining) {
+          MedHub.toast(`⚠️ ${resolvedMed.name || prodName} ka sirf ${stockInfo.remaining} stock available hai!`, "warning");
+          if (qtyInput) qtyInput.value = Math.max(1, Math.floor(stockInfo.remaining) || stockInfo.remaining);
+          focusAndSelect(qtyInput);
+          return;
+        }
+      }
+
       const medId = resolvedMed ? resolvedMed.id : ("m-" + Date.now());
       const resolvedBatch = resolvedMed?.chosenBatch?.id
         ? resolvedMed.chosenBatch
         : pickCachedBatchForMed(resolvedMed, batchInput?.value?.trim());
       if (resolvedMed && resolvedBatch && !resolvedMed.chosenBatch) resolvedMed.chosenBatch = resolvedBatch;
       const batchId = resolvedBatch?.id || null;
-      const maxStock = resolvedMed?.available_qty || 999;
+      const maxStock = (resolvedMed && resolvedMed.available_qty !== undefined)
+        ? Number(resolvedMed.available_qty)
+        : (resolvedBatch && resolvedBatch.quantity !== undefined ? Number(resolvedBatch.quantity) : 999);
       const sch = resolvedMed?.drug_schedule || "General";
       const comp = resolvedMed?.salt_composition || "";
 
@@ -1060,9 +1171,25 @@ MedHub.billing = {
         const it = MedHub.state.cart[idx];
         if (!it) return;
         const rowEl = target.closest("tr");
-        const q = Math.max(1, parseFloat(rowEl?.querySelector(".cart-qty-input")?.value) || 1);
-        const f = Math.max(0, parseFloat(rowEl?.querySelector(".cart-free-input")?.value) || 0);
+        let q = Math.max(1, parseFloat(rowEl?.querySelector(".cart-qty-input")?.value) || 1);
+        let f = Math.max(0, parseFloat(rowEl?.querySelector(".cart-free-input")?.value) || 0);
         const d = Math.min(100, Math.max(0, parseFloat(rowEl?.querySelector(".cart-dis-input")?.value) || 0));
+        const stockInfo = self.getEffectiveStockForMed(it, idx);
+        if (stockInfo.tracked && (q + f) > stockInfo.remaining) {
+          MedHub.toast(`⚠️ ${it.name} ka maximum ${stockInfo.remaining} stock available hai!`, "warning");
+          if (target.classList.contains("cart-free-input")) {
+            f = Math.max(0, stockInfo.remaining - q);
+            if (rowEl?.querySelector(".cart-free-input")) rowEl.querySelector(".cart-free-input").value = f;
+          } else {
+            q = Math.max(1, Math.min(q, stockInfo.remaining - f));
+            if (q + f > stockInfo.remaining) {
+              q = Math.max(1, stockInfo.remaining);
+              f = 0;
+              if (rowEl?.querySelector(".cart-free-input")) rowEl.querySelector(".cart-free-input").value = 0;
+            }
+            if (rowEl?.querySelector(".cart-qty-input")) rowEl.querySelector(".cart-qty-input").value = q;
+          }
+        }
         it.quantity = q;
         it.free_qty = f;
         it.discount_percent = d;
@@ -1172,6 +1299,17 @@ MedHub.billing = {
   },
 
   async addMedicineToCart(med) {
+    const stockCheck = this.getEffectiveStockForMed(med);
+    if (stockCheck.tracked && (stockCheck.totalStock <= 0 || stockCheck.remaining < 1)) {
+      MedHub.toast(
+        stockCheck.totalStock <= 0
+          ? `⛔ ${med.name} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`
+          : `⚠️ ${med.name} ka aur stock available nahi hai (Remaining: ${stockCheck.remaining})!`,
+        "error"
+      );
+      return;
+    }
+
     const batches = await MedHub.api.getBatches(med.id);
     const chosenBatch = (batches && batches.length) ? batches[0] : null;
 
@@ -1201,7 +1339,7 @@ MedHub.billing = {
         free_qty: 0,
         discount_percent: 0,
         line_total: rate,
-        max_stock: (chosenBatch ? chosenBatch.quantity : med.available_qty) || 999
+        max_stock: (chosenBatch && chosenBatch.quantity !== undefined ? Number(chosenBatch.quantity) : (med.available_qty !== undefined ? Number(med.available_qty) : 999))
       });
     }
 
@@ -1431,6 +1569,20 @@ MedHub.billing = {
     if (!MedHub.state.cart.length) {
       MedHub.toast("Cart me koi dawai nahi hai", "warning");
       return;
+    }
+    for (let ci = 0; ci < MedHub.state.cart.length; ci++) {
+      const cit = MedHub.state.cart[ci];
+      const st = this.getEffectiveStockForMed(cit, ci);
+      const reqQty = (Number(cit.quantity) || 0) + Math.max(0, Number(cit.free_qty) || 0);
+      if (st.tracked && (st.totalStock <= 0 || reqQty > st.remaining)) {
+        MedHub.toast(
+          st.totalStock <= 0
+            ? `⛔ ${cit.name} Out of Stock hai (Stock: 0) — please cart se remove karein!`
+            : `⚠️ ${cit.name} ki billed quantity (${reqQty}) available stock (${st.remaining}) se zyada hai!`,
+          "error"
+        );
+        return;
+      }
     }
     const shouldPrint = options.print !== false;
 
