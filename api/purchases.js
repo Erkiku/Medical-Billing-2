@@ -92,7 +92,8 @@ async function inwardStock(ctx, items) {
     if (!medName) return;
     const paidQty = Math.max(0, Number(item.quantity) || 0);
     const freeQty = Math.max(0, Number(item.free_qty) || 0);
-    const qty = item.total_stock_packs !== undefined ? Math.max(0, Number(item.total_stock_packs) || 0) : (paidQty + freeQty);
+    const retQty = Math.max(0, Number(item.sell_return_qty) || 0);
+    const qty = item.total_stock_packs !== undefined ? Math.max(0, Number(item.total_stock_packs) || 0) : Math.max(0, paidQty + freeQty - retQty);
     if (qty <= 0) return;
     const rate = Number(item.purchase_rate) || 0;
     const mrp = Number(item.mrp) || rate || 0;

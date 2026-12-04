@@ -251,12 +251,14 @@ MedHub.purchases = {
     return { isScheme: false, paidPart: 0, freePart: 0, freeBonus, display: freeBonus > 0 ? String(freeBonus) : "" };
   },
 
-  calculatePurchaseItem({ qty, free, free_qty, rate, discPct, gstPct, sgstPct, cgstPct }) {
+  calculatePurchaseItem({ qty, free, free_qty, sellReturn, sell_return_qty, rate, discPct, gstPct, sgstPct, cgstPct }) {
     const q = Math.max(0, Number(qty) || 0);
+    const ret = Math.max(0, Number(sellReturn !== undefined ? sellReturn : (sell_return_qty ?? 0)) || 0);
+    const netQty = Math.max(0, q - ret);
     const r = Math.max(0, Number(rate) || 0);
     const scheme = this.parseFreeScheme(free !== undefined && free !== null && String(free).trim() !== "" ? free : free_qty);
     const schemeFactor = scheme.isScheme ? (scheme.paidPart / (scheme.paidPart + scheme.freePart)) : 1;
-    const gross = q * r * schemeFactor;
+    const gross = netQty * r * schemeFactor;
     const dPct = Math.min(100, Math.max(0, Number(discPct) || 0));
     const discAmt = (gross * dPct) / 100;
     const taxable = Math.max(0, gross - discAmt);
@@ -277,14 +279,17 @@ MedHub.purchases = {
     const gstPctTotal = Number((sgst + cgst).toFixed(2));
     const gstAmt = sgstAmt + cgstAmt;
     const lineTotal = taxable + gstAmt;
-    const totalStockPacks = scheme.isScheme ? q : (q + scheme.freeBonus);
-    const rateDivisor = scheme.isScheme ? q : (totalStockPacks > 0 ? totalStockPacks : q);
+    const baseStockPacks = scheme.isScheme ? q : (q + scheme.freeBonus);
+    const totalStockPacks = Math.max(0, Number((baseStockPacks - ret).toFixed(4)));
+    const rateDivisor = scheme.isScheme ? netQty : (totalStockPacks > 0 ? totalStockPacks : netQty);
     const netRate = rateDivisor > 0 ? (lineTotal / rateDivisor) : 0;
 
     return {
       gross,
       scheme,
       schemeFactor,
+      sellReturn: ret,
+      netQty,
       discPct: dPct,
       discAmt,
       taxable,
@@ -302,6 +307,7 @@ MedHub.purchases = {
 
   calculatePurchaseSummary(rowsData, billDiscountVal = 0, billDiscountType = "AMOUNT") {
     let totalQty = 0;
+    let totalReturnQty = 0;
     let totalFreeQty = 0;
     let totalStockPacks = 0;
     let totalTablets = 0;
@@ -315,16 +321,19 @@ MedHub.purchases = {
       const freeRaw = row.free !== undefined && row.free !== null && String(row.free).trim() !== ""
         ? row.free
         : (row.free_scheme || row.free_qty || row.freeQty || 0);
+      const retQty = Math.max(0, Number(row.sellReturn ?? row.sell_return_qty ?? 0) || 0);
       const parsedFree = this.parseFreeScheme(freeRaw);
-      const hasContent = (row.name && String(row.name).trim()) || Number(row.qty) > 0 || parsedFree.freeBonus > 0 || parsedFree.isScheme || Number(row.rate) > 0;
+      const hasContent = (row.name && String(row.name).trim()) || Number(row.qty) > 0 || retQty > 0 || parsedFree.freeBonus > 0 || parsedFree.isScheme || Number(row.rate) > 0;
       if (!hasContent) return;
       itemCount++;
       const q = Math.max(0, Number(row.qty) || 0);
       totalQty += q;
+      totalReturnQty += retQty;
       totalFreeQty += parsedFree.freeBonus;
       const calc = this.calculatePurchaseItem({
         qty: q,
         free: freeRaw,
+        sellReturn: retQty,
         rate: row.rate,
         discPct: row.discPct,
         gstPct: row.gstPct,
@@ -358,6 +367,7 @@ MedHub.purchases = {
     return {
       itemCount,
       totalQty,
+      totalReturnQty,
       totalFreeQty,
       totalStockPacks,
       totalTablets,
@@ -473,22 +483,23 @@ MedHub.purchases = {
                 <table class="pur-items-table" id="pur-items-table">
                   <thead>
                     <tr>
-                      <th style="width: 34px; text-align: center;">Sr.</th>
-                      <th style="min-width: 195px;">Description *</th>
-                      <th style="min-width: 102px;">Pack</th>
-                      <th style="min-width: 108px;">Batch *</th>
-                      <th style="min-width: 120px;">Exp. *</th>
-                      <th style="min-width: 78px;">HSN</th>
-                      <th style="min-width: 88px;">MRP (₹)</th>
-                      <th style="min-width: 70px;">Qty *</th>
-                      <th style="min-width: 78px;">Free</th>
-                      <th style="min-width: 92px;">Rate (₹) *</th>
-                      <th style="min-width: 72px;">Dis%</th>
-                      <th style="min-width: 72px;">SGST%</th>
-                      <th style="min-width: 72px;">CGST%</th>
-                      <th style="min-width: 98px;">Amount (₹)</th>
-                      <th style="min-width: 94px;">N.Rate (₹)</th>
-                      <th style="width: 40px; text-align: center;">✕</th>
+                      <th style="width: 28px; text-align: center;">Sr.</th>
+                      <th style="min-width: 155px;">Description *</th>
+                      <th style="width: 78px;">Pack</th>
+                      <th style="width: 82px;">Batch *</th>
+                      <th style="width: 94px;">Exp. *</th>
+                      <th style="width: 56px;">HSN</th>
+                      <th style="width: 64px;">MRP (₹)</th>
+                      <th style="width: 54px;">Qty *</th>
+                      <th style="width: 62px;">Free</th>
+                      <th style="width: 64px;" title="Sell Return Quantity deducted from bill & inward stock">Sell Ret.</th>
+                      <th style="width: 68px;">Rate (₹) *</th>
+                      <th style="width: 52px;">Dis%</th>
+                      <th style="width: 52px;">SGST%</th>
+                      <th style="width: 52px;">CGST%</th>
+                      <th style="width: 74px;">Amount (₹)</th>
+                      <th style="width: 72px;">N.Rate (₹)</th>
+                      <th style="width: 32px; text-align: center;">✕</th>
                     </tr>
                   </thead>
                   <tbody id="pur-items-tbody">
@@ -601,6 +612,7 @@ MedHub.purchases = {
         : ((prefill?.free !== undefined && prefill?.free !== null && String(prefill.free).trim() !== "" && Number(prefill.free) !== 0)
           ? String(prefill.free).trim()
           : (Number(prefill?.free_qty) > 0 ? String(prefill.free_qty) : ""));
+      const initReturnVal = prefill?.sell_return_qty ?? prefill?.sellReturn ?? 0;
       const initDiscVal = prefill?.discount_percent ?? prefill?.discPct ?? prefill?.discount ?? 0;
       const initGstTotal = prefill?.gst_percent !== undefined ? Number(prefill.gst_percent) : 5;
       const initSgst = prefill?.sgst_percent !== undefined ? Number(prefill.sgst_percent) : (initGstTotal / 2);
@@ -704,6 +716,21 @@ MedHub.purchases = {
         <td>
           <input 
             type="number" 
+            class="pur-item-return" 
+            min="0" 
+            step="1" 
+            placeholder="0"
+            value="${escAttr(initReturnVal)}" 
+            title="Sell Return quantity deducted from billed qty & inward stock"
+            style="font-weight: 700; text-align: center; color: #b91c1c;" 
+          />
+          <div class="pur-return-hint" style="font-size: 10px; color: #b91c1c; font-weight: 600; text-align: center; margin-top: 2px;">
+            0 ret
+          </div>
+        </td>
+        <td>
+          <input 
+            type="number" 
             class="pur-item-rate" 
             min="0" 
             step="0.01" 
@@ -784,6 +811,7 @@ MedHub.purchases = {
       const packBInput = tr.querySelector(".pur-item-pack-b");
       const qtyInput = tr.querySelector(".pur-item-qty");
       const freeInput = tr.querySelector(".pur-item-free");
+      const returnInput = tr.querySelector(".pur-item-return");
       const rateInput = tr.querySelector(".pur-item-rate");
       const mrpInput = tr.querySelector(".pur-item-mrp");
       const discInput = tr.querySelector(".pur-item-disc");
@@ -996,6 +1024,7 @@ MedHub.purchases = {
         const calc = self.calculatePurchaseItem({
           qty: qtyInput.value,
           free: freeInput?.value,
+          sellReturn: returnInput?.value,
           rate: rateInput.value,
           discPct: dPct,
           sgstPct: sgstInput?.value,
@@ -1004,6 +1033,7 @@ MedHub.purchases = {
         const packHintEl = tr.querySelector(".pur-pack-units-hint");
         const qtyTabsHintEl = tr.querySelector(".pur-qty-tablets-hint");
         const freeHintEl = tr.querySelector(".pur-free-hint");
+        const retHintEl = tr.querySelector(".pur-return-hint");
         if (packHintEl) packHintEl.innerText = `1 pk = ${packInfo.unitsPerPack} tabs`;
         if (qtyTabsHintEl) {
           qtyTabsHintEl.innerText = `= ${Number((calc.totalStockPacks * packInfo.unitsPerPack).toFixed(2))} tabs${calc.scheme.freeBonus > 0 ? ` (${calc.totalStockPacks} pks)` : ""}`;
@@ -1012,6 +1042,9 @@ MedHub.purchases = {
           freeHintEl.innerText = calc.scheme.isScheme
             ? `Scheme ${calc.scheme.display}`
             : (calc.scheme.freeBonus > 0 ? `+${calc.scheme.freeBonus} free` : "0 free");
+        }
+        if (retHintEl) {
+          retHintEl.innerText = calc.sellReturn > 0 ? `-${calc.sellReturn} ret` : "0 ret";
         }
 
         if (amountInput) amountInput.value = calc.gross.toFixed(2);
@@ -1023,6 +1056,7 @@ MedHub.purchases = {
       packBInput?.addEventListener("input", calcRow);
       qtyInput.addEventListener("input", calcRow);
       freeInput?.addEventListener("input", calcRow);
+      returnInput?.addEventListener("input", calcRow);
       rateInput.addEventListener("input", calcRow);
       discInput?.addEventListener("input", calcRow);
       sgstInput?.addEventListener("input", calcRow);
@@ -1054,6 +1088,7 @@ MedHub.purchases = {
           pack_size: `${pA}x${pB}`,
           qty: Number(tr.querySelector(".pur-item-qty")?.value) || 0,
           free: tr.querySelector(".pur-item-free")?.value.trim() || "0",
+          sellReturn: Math.max(0, Number(tr.querySelector(".pur-item-return")?.value) || 0),
           rate: Number(tr.querySelector(".pur-item-rate")?.value) || 0,
           discPct: Number(tr.querySelector(".pur-item-disc")?.value) || 0,
           sgstPct: Number(tr.querySelector(".pur-item-sgst")?.value) || 0,
@@ -1078,8 +1113,9 @@ MedHub.purchases = {
 
       const elQty = document.getElementById("pur-total-qty-count");
       if (elQty) {
-        elQty.innerText = summary.totalFreeQty > 0
-          ? `${summary.totalQty} + ${summary.totalFreeQty} Free = ${summary.totalStockPacks} Packs (${summary.totalTablets} Tabs)`
+        const retSuffix = summary.totalReturnQty > 0 ? ` - ${summary.totalReturnQty} Ret` : "";
+        elQty.innerText = (summary.totalFreeQty > 0 || summary.totalReturnQty > 0)
+          ? `${summary.totalQty}${summary.totalFreeQty > 0 ? ` + ${summary.totalFreeQty} Free` : ""}${retSuffix} = ${summary.totalStockPacks} Packs (${summary.totalTablets} Tabs)`
           : `${summary.totalStockPacks} Packs (${summary.totalTablets} Tabs)`;
       }
 
@@ -1288,6 +1324,7 @@ MedHub.purchases = {
         const freeRaw = tr.querySelector(".pur-item-free")?.value.trim() || "";
         const parsedFree = self.parseFreeScheme(freeRaw);
         const freeQty = parsedFree.freeBonus;
+        const sellReturnQty = Math.max(0, Number(tr.querySelector(".pur-item-return")?.value) || 0);
         const purchaseRate = Number(tr.querySelector(".pur-item-rate")?.value) || 0;
         const mrp = Number(tr.querySelector(".pur-item-mrp")?.value) || purchaseRate;
         const discPercent = Math.min(100, Math.max(0, Number(tr.querySelector(".pur-item-disc")?.value) || 0));
@@ -1297,19 +1334,22 @@ MedHub.purchases = {
         const calc = self.calculatePurchaseItem({
           qty,
           free: freeRaw,
+          sellReturn: sellReturnQty,
           rate: purchaseRate,
           discPct: discPercent,
           sgstPct: sgstPercent,
           cgstPct: cgstPercent
         });
 
-        if (name && (calc.totalStockPacks > 0 || qty > 0)) {
+        if (name && (calc.totalStockPacks > 0 || qty > 0 || sellReturnQty > 0)) {
           rowsForSummary.push({
             name,
             pack_size: packSize,
             qty,
             free: freeRaw,
             free_qty: freeQty,
+            sellReturn: sellReturnQty,
+            sell_return_qty: sellReturnQty,
             rate: purchaseRate,
             discPct: discPercent,
             sgstPct: sgstPercent,
@@ -1327,6 +1367,7 @@ MedHub.purchases = {
             quantity: qty,
             free_qty: freeQty,
             free_scheme: parsedFree.isScheme ? parsedFree.display : "",
+            sell_return_qty: sellReturnQty,
             total_stock_packs: calc.totalStockPacks,
             purchase_rate: purchaseRate,
             mrp: mrp,
@@ -1422,7 +1463,8 @@ MedHub.purchases = {
     const items = Array.isArray(purchase.items) ? purchase.items : [];
     const totalQty = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
     const totalFree = items.reduce((sum, it) => sum + Math.max(0, Number(it.free_qty) || 0), 0);
-    const totalStockUnits = totalQty + totalFree;
+    const totalReturn = items.reduce((sum, it) => sum + Math.max(0, Number(it.sell_return_qty) || 0), 0);
+    const totalStockUnits = Math.max(0, totalQty + totalFree - totalReturn);
     const isPaid = (purchase.status || "").toUpperCase().includes("PAID");
     const store = MedHub.state.store || {};
 
@@ -1492,6 +1534,7 @@ MedHub.purchases = {
                     <th style="text-align: right;">MRP</th>
                     <th style="text-align: center;">Qty</th>
                     <th style="text-align: center;">Free</th>
+                    <th style="text-align: center;">Sell Ret.</th>
                     <th style="text-align: right;">Rate</th>
                     <th style="text-align: center;">Dis%</th>
                     <th style="text-align: center;">SGST</th>
@@ -1506,9 +1549,12 @@ MedHub.purchases = {
                     const sgstShow = it.sgst_percent !== undefined ? Number(it.sgst_percent) : (gstVal / 2);
                     const cgstShow = it.cgst_percent !== undefined ? Number(it.cgst_percent) : (gstVal / 2);
                     const freeShow = it.free_scheme ? it.free_scheme : (Number(it.free_qty) > 0 ? String(it.free_qty) : "—");
+                    const retQtyVal = Math.max(0, Number(it.sell_return_qty) || 0);
+                    const retShow = retQtyVal > 0 ? `-${retQtyVal}` : "—";
                     const calcFallback = this.calculatePurchaseItem({
                       qty: it.quantity,
                       free: it.free_scheme || it.free_qty,
+                      sellReturn: retQtyVal,
                       rate: it.purchase_rate,
                       discPct: it.discount_percent,
                       gstPct: gstVal,
@@ -1528,6 +1574,7 @@ MedHub.purchases = {
                         <td style="text-align: right;">${Number(it.mrp || 0).toFixed(2)}</td>
                         <td style="text-align: center; font-weight: 700;">${it.quantity}</td>
                         <td style="text-align: center; font-weight: 700; color: #059669;">${freeShow}</td>
+                        <td style="text-align: center; font-weight: 700; color: #b91c1c;">${retShow}</td>
                         <td style="text-align: right;">${Number(it.purchase_rate || 0).toFixed(2)}</td>
                         <td style="text-align: center;">${Number(it.discount_percent || 0).toFixed(2)}</td>
                         <td style="text-align: center;">${sgstShow.toFixed(2)}</td>
@@ -1538,7 +1585,7 @@ MedHub.purchases = {
                     `;
                   }).join("") : `
                     <tr>
-                      <td colspan="15" style="text-align: center; color: #64748b; padding: 18px;">
+                      <td colspan="16" style="text-align: center; color: #64748b; padding: 18px;">
                         Is invoice ke specific medicine items logged nahi hain. Total Invoice Amount: ₹${Number(purchase.total_amount).toFixed(2)}
                       </td>
                     </tr>
@@ -1547,7 +1594,7 @@ MedHub.purchases = {
                 <tfoot>
                   ${(Number(purchase.discount_amount) > 0 || Number(purchase.gst_amount) > 0) ? `
                     <tr style="background: #ffffff; font-size: 12.5px; color: var(--black-soft);">
-                      <td colspan="14" style="text-align: right;">
+                      <td colspan="15" style="text-align: right;">
                         ${Number(purchase.taxable_amount) > 0 ? `Taxable: <strong>₹${Number(purchase.taxable_amount).toFixed(2)}</strong> &nbsp;|&nbsp; ` : ""}
                         ${Number(purchase.discount_amount) > 0 ? `Discount: <strong style="color:#16a34a;">-₹${Number(purchase.discount_amount).toFixed(2)}</strong> &nbsp;|&nbsp; ` : ""}
                         ${Number(purchase.gst_amount) > 0 ? `SGST + CGST: <strong>₹${Number(purchase.gst_amount).toFixed(2)}</strong>` : ""}
@@ -1559,6 +1606,7 @@ MedHub.purchases = {
                     <td colspan="7">Grand Total:</td>
                     <td style="text-align: center;">${totalQty}</td>
                     <td style="text-align: center; color: #059669;">${totalFree > 0 ? `+${totalFree}` : "—"}</td>
+                    <td style="text-align: center; color: #b91c1c;">${totalReturn > 0 ? `-${totalReturn}` : "—"}</td>
                     <td colspan="4"></td>
                     <td colspan="2" style="text-align: right; color: #1d4ed8;">₹${Number(purchase.total_amount).toFixed(2)}</td>
                   </tr>

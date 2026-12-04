@@ -4547,7 +4547,8 @@ MedHub.api = {
       if (!medName) continue;
       const paidQty = Math.max(0, Number(item.quantity) || 0);
       const freeQty = Math.max(0, Number(item.free_qty) || 0);
-      const qty = item.total_stock_packs !== undefined ? Math.max(0, Number(item.total_stock_packs) || 0) : (paidQty + freeQty);
+      const retQty = Math.max(0, Number(item.sell_return_qty) || 0);
+      const qty = item.total_stock_packs !== undefined ? Math.max(0, Number(item.total_stock_packs) || 0) : Math.max(0, paidQty + freeQty - retQty);
       if (qty <= 0) continue;
       validEntries.push({ item, medName, qty });
       if (!medByName.has(medName.toLowerCase())) {
@@ -4768,6 +4769,7 @@ MedHub.api = {
         name: m.name || m.medicine_name || it?.name || it?.medicine_name || "",
         free_qty: pickNum(m.free_qty, it?.free_qty, 0),
         free_scheme: m.free_scheme ?? it?.free_scheme ?? "",
+        sell_return_qty: pickNum(m.sell_return_qty, it?.sell_return_qty, 0),
         discount_percent: pickNum(m.discount_percent ?? m.discPct, it?.discount_percent ?? it?.discPct, 0),
         discount_amount: pickNum(m.discount_amount, it?.discount_amount, 0),
         gst_percent: pickNum(m.gst_percent, it?.gst_percent, 0)
@@ -5070,9 +5072,13 @@ MedHub.api = {
           (oldIt.batch_no || "").trim().toLowerCase() === bt
         );
         const oldQty = prevMatch
-          ? ((Number(prevMatch.quantity) || 0) + Math.max(0, Number(prevMatch.free_qty) || 0))
+          ? (prevMatch.total_stock_packs !== undefined
+            ? Math.max(0, Number(prevMatch.total_stock_packs) || 0)
+            : Math.max(0, (Number(prevMatch.quantity) || 0) + Math.max(0, Number(prevMatch.free_qty) || 0) - Math.max(0, Number(prevMatch.sell_return_qty) || 0)))
           : 0;
-        const newQty = (Number(newIt.quantity) || 0) + Math.max(0, Number(newIt.free_qty) || 0);
+        const newQty = newIt.total_stock_packs !== undefined
+          ? Math.max(0, Number(newIt.total_stock_packs) || 0)
+          : Math.max(0, (Number(newIt.quantity) || 0) + Math.max(0, Number(newIt.free_qty) || 0) - Math.max(0, Number(newIt.sell_return_qty) || 0));
         if (newQty > oldQty) {
           deltaItems.push({ ...newIt, quantity: newQty - oldQty, free_qty: 0 });
         }
