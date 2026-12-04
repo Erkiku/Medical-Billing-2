@@ -2183,6 +2183,14 @@ input[type="number"] {
   color: #c2410c;
 }
 
+.stat-card.stat-return::before {
+  background: #dc2626;
+}
+
+.stat-card.stat-return .stat-value {
+  color: #b91c1c;
+}
+
 .stat-label {
   font-size: 12px;
   font-weight: 700;

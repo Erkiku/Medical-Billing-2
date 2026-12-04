@@ -196,25 +196,200 @@ MedHub.api = {
     const dashKey = `dashboard:${storeId || "default"}`;
     const cachedMeds = this._memCache.get(`medicines:${storeId || "default"}`);
     const cachedBills = this._memCache.get(`bills:${storeId || "default"}`);
-    if (cachedMeds && cachedBills) {
-      // Instant 0ms return; let getMedicines/getBills SWR refresh silently if needed
-      const [medicines, bills] = await Promise.all([this.getMedicines(), this.getBills()]);
-      return { medicines, bills };
+    const cachedPurs = this._memCache.get(`purchases:${storeId || "default"}`);
+    if (cachedMeds && cachedBills && cachedPurs) {
+      // Instant 0ms return; let getMedicines/getBills/getPurchases SWR refresh silently if needed
+      const [medicines, bills, purchases] = await Promise.all([this.getMedicines(), this.getBills(), this.getPurchases()]);
+      return { medicines, bills, purchases };
     }
     return await this._cachedFetch(dashKey, 60000, async () => {
       const mwRes = await this._callMiddleware("dashboard", "GET");
       if (mwRes && Array.isArray(mwRes.medicines) && Array.isArray(mwRes.bills)) {
         const medicines = this._normalizeMedicines(mwRes.medicines);
         const bills = mwRes.bills.map(b => this._unpackBillMeta(b));
+        const purchases = Array.isArray(mwRes.purchases)
+          ? mwRes.purchases.map(p => this._unpackPurchaseMeta(p))
+          : (await this.getPurchases());
         this._saveLocalMedicines(medicines);
         this._saveLocalBills(bills);
         this._syncMedicinesMemCache(medicines);
         this._syncBillsMemCache(bills);
-        return { medicines, bills };
+        if (Array.isArray(mwRes.purchases)) {
+          this._saveLocalPurchases(purchases);
+          this._syncPurchasesMemCache(purchases);
+        }
+        return { medicines, bills, purchases };
       }
-      const [medicines, bills] = await Promise.all([this.getMedicines(), this.getBills()]);
-      return { medicines, bills };
+      const [medicines, bills, purchases] = await Promise.all([
+        this.getMedicines(),
+        this.getBills(),
+        this.getPurchases ? this.getPurchases() : Promise.resolve([])
+      ]);
+      return { medicines, bills, purchases };
     });
+  },
+
+  _getMedReturnKey(med) {
+    if (!med) return "";
+    const nm = String(med.name || med.medicine_name || "").trim().toLowerCase();
+    return nm || String(med.id || "");
+  },
+
+  _getLocalMedSellReturns() {
+    const storeId = this.getActiveStoreId();
+    try {
+      const raw = localStorage.getItem(`medhub_med_returns:${storeId || "default"}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return {};
+  },
+
+  _saveLocalMedSellReturns(mapObj) {
+    const storeId = this.getActiveStoreId();
+    try {
+      localStorage.setItem(`medhub_med_returns:${storeId || "default"}`, JSON.stringify(mapObj || {}));
+    } catch (e) {}
+  },
+
+  async adjustMedicineSellReturn(med, qtyVal, { mode = "add", batchNo = "", expiryDate = "" } = {}) {
+    this._ensureCacheContext();
+    const rawQ = Math.max(0, Number(qtyVal) || 0);
+    if (!med) return false;
+    const key = this._getMedReturnKey(med);
+    if (!key) return false;
+
+    const retMap = this._getLocalMedSellReturns();
+    const prevRec = retMap[key] || { qty: 0, value: 0 };
+    const prevDirectQty = Math.max(0, Number(prevRec.qty) || 0);
+    const nextDirectQty = mode === "set" ? rawQ : Number((prevDirectQty + rawQ).toFixed(4));
+    const deltaReturn = Number((nextDirectQty - prevDirectQty).toFixed(4));
+    const unitRate = Number(med.purchase_price || med.mrp || med.selling_rate || 0);
+
+    if (nextDirectQty > 0) {
+      retMap[key] = {
+        id: med.id || "",
+        name: med.name || med.medicine_name || "",
+        qty: nextDirectQty,
+        value: Number((nextDirectQty * unitRate).toFixed(2)),
+        updated_at: new Date().toISOString()
+      };
+    } else {
+      delete retMap[key];
+    }
+    this._saveLocalMedSellReturns(retMap);
+
+    if (Math.abs(deltaReturn) > 0.0001) {
+      // Deduct positive return delta from stock (or restore negative delta) in cloud batches & local stock
+      if (deltaReturn > 0) {
+        const decItem = {
+          medicine_id: med.id,
+          name: med.name || med.medicine_name || "",
+          batch_no: batchNo || "",
+          quantity: deltaReturn,
+          free_qty: 0
+        };
+        if (MedHub.supabaseClient && this._isUuid(String(med.id))) {
+          await this._resolveBillItemRefsInSupabase([decItem]);
+          const bid = decItem._resolvedBatchId || decItem.batch_id;
+          if (bid) {
+            await this._deductBatchInSupabase(bid, deltaReturn, String(med.id), decItem._medBatchesSnapshot || null);
+          }
+        }
+        this._adjustLocalStock([decItem], -1);
+      } else {
+        const restoreQty = Math.abs(deltaReturn);
+        if (MedHub.supabaseClient && this._isUuid(String(med.id))) {
+          await this.addStockBatch(med.id, {
+            batch_no: batchNo || "RET-ADJ",
+            expiry_date: expiryDate || med.nearest_expiry || "2028-12",
+            quantity: restoreQty,
+            purchase_price: Number(med.purchase_price) || 0,
+            selling_price: Number(med.selling_rate || med.mrp) || 0
+          });
+        } else {
+          this._adjustLocalStock([{ medicine_id: med.id, name: med.name, quantity: restoreQty, free_qty: 0 }], +1);
+        }
+      }
+    }
+
+    const storeId = this.getActiveStoreId();
+    this._bumpCacheVer(`medicines:${storeId || "default"}`, `dashboard:${storeId || "default"}`);
+    this._notifyDataUpdated("medicines:", "batches:", "purchases:");
+    return true;
+  },
+
+  getSellReturnStats(medicines = [], purchases = []) {
+    const byMed = new Map();
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    const ensureEntry = (k) => {
+      if (!byMed.has(k)) byMed.set(k, { purchaseQty: 0, purchaseVal: 0, directQty: 0, directVal: 0 });
+      return byMed.get(k);
+    };
+
+    for (const p of (purchases || [])) {
+      const pItems = Array.isArray(p?.items) ? p.items : [];
+      for (const it of pItems) {
+        const rq = Math.max(0, Number(it?.sell_return_qty ?? it?.sellReturn ?? 0) || 0);
+        if (rq <= 0) continue;
+        const k = norm(it?.medicine_name || it?.name) || String(it?.medicine_id || "");
+        if (!k) continue;
+        const rate = Number(it?.purchase_rate ?? it?.mrp ?? 0);
+        const rec = ensureEntry(k);
+        rec.purchaseQty = Number((rec.purchaseQty + rq).toFixed(4));
+        rec.purchaseVal = Number((rec.purchaseVal + (rq * rate)).toFixed(2));
+      }
+    }
+
+    const directMap = this._getLocalMedSellReturns();
+    for (const [k, d] of Object.entries(directMap)) {
+      const rq = Math.max(0, Number(d?.qty) || 0);
+      if (rq <= 0) continue;
+      const key = norm(d?.name || k);
+      const rec = ensureEntry(key);
+      rec.directQty = Number((rec.directQty + rq).toFixed(4));
+      rec.directVal = Number((rec.directVal + (Number(d?.value) || 0)).toFixed(2));
+    }
+
+    let totalReturnPacks = 0;
+    let totalReturnValue = 0;
+    let returnSkuCount = 0;
+    const matchedKeys = new Set();
+
+    for (const m of (medicines || [])) {
+      const k = norm(m?.name || m?.medicine_name) || String(m?.id || "");
+      const rec = byMed.get(k);
+      if (rec) {
+        matchedKeys.add(k);
+        const q = Number((rec.purchaseQty + rec.directQty).toFixed(4));
+        const v = Number((rec.purchaseVal + rec.directVal).toFixed(2));
+        if (q > 0) {
+          returnSkuCount++;
+          totalReturnPacks = Number((totalReturnPacks + q).toFixed(2));
+          totalReturnValue = Number((totalReturnValue + v).toFixed(2));
+        }
+      }
+    }
+
+    for (const [k, rec] of byMed.entries()) {
+      if (matchedKeys.has(k)) continue;
+      const q = Number((rec.purchaseQty + rec.directQty).toFixed(4));
+      const v = Number((rec.purchaseVal + rec.directVal).toFixed(2));
+      if (q > 0) {
+        returnSkuCount++;
+        totalReturnPacks = Number((totalReturnPacks + q).toFixed(2));
+        totalReturnValue = Number((totalReturnValue + v).toFixed(2));
+      }
+    }
+
+    return {
+      totalReturnPacks: Number(totalReturnPacks.toFixed(2)),
+      totalReturnValue: Number(totalReturnValue.toFixed(2)),
+      returnSkuCount,
+      byMed
+    };
   },
 
   async getReportsSnapshot() {

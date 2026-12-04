@@ -5,7 +5,7 @@
 window.MedHub = window.MedHub || {};
 
 MedHub.dashboard = {
-  computeStats(medicines = [], bills = [], refDate = new Date()) {
+  computeStats(medicines = [], bills = [], refDate = new Date(), purchases = []) {
     const activeBills = (bills || []).filter(b => !b?.is_cancelled);
     const curY = refDate.getFullYear();
     const curM = refDate.getMonth();
@@ -73,6 +73,9 @@ MedHub.dashboard = {
     });
 
     const monthLabel = refDate.toLocaleDateString("en-IN", { month: "short", year: "numeric" }).toUpperCase();
+    const sellReturnStats = (MedHub.api && typeof MedHub.api.getSellReturnStats === "function")
+      ? MedHub.api.getSellReturnStats(medicines, purchases)
+      : { totalReturnPacks: 0, totalReturnValue: 0, returnSkuCount: 0 };
 
     return {
       totalSales: Number(totalSales.toFixed(2)),
@@ -89,25 +92,30 @@ MedHub.dashboard = {
       lowStockCount,
       totalUnits,
       expiringSoonCount,
+      sellReturnQty: sellReturnStats.totalReturnPacks || 0,
+      sellReturnValue: sellReturnStats.totalReturnValue || 0,
+      sellReturnSkus: sellReturnStats.returnSkuCount || 0,
       normalizedMeds,
       sortedBills
     };
   },
 
   async render(container) {
-    let medicines, bills;
+    let medicines, bills, purchases = [];
     if (MedHub.api.getDashboardSnapshot && this._useSnapshot !== false) {
       const snap = await MedHub.api.getDashboardSnapshot();
       medicines = snap.medicines;
       bills = snap.bills;
+      purchases = Array.isArray(snap.purchases) ? snap.purchases : [];
     } else {
-      [medicines, bills] = await Promise.all([
+      [medicines, bills, purchases] = await Promise.all([
         MedHub.api.getMedicines(),
-        MedHub.api.getBills()
+        MedHub.api.getBills(),
+        MedHub.api.getPurchases ? MedHub.api.getPurchases() : Promise.resolve([])
       ]);
     }
 
-    const stats = this.computeStats(medicines, bills, new Date());
+    const stats = this.computeStats(medicines, bills, new Date(), purchases);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("dashboard");
 
@@ -167,6 +175,11 @@ MedHub.dashboard = {
             <span class="stat-label">Customer Dues (Credit)</span>
             <span class="stat-value" id="dash-kpi-dues">${MedHub.rupee(stats.totalDue)}</span>
             <span class="stat-note">Credit pending collection</span>
+          </div>
+          <div class="stat-card stat-return stat-card-clickable" id="dash-kpi-card-sell-return" data-nav="inventory" data-inv-tab="returns" title="View Live Sell Returns in Medicines & Stock">
+            <span class="stat-label">Sell Return (Live)</span>
+            <span class="stat-value" id="dash-kpi-sell-return">${stats.sellReturnQty}</span>
+            <span class="stat-note">${stats.sellReturnSkus} med${stats.sellReturnSkus === 1 ? "" : "s"} • Value ${MedHub.rupee(stats.sellReturnValue)}</span>
           </div>
         </div>
 
@@ -238,7 +251,7 @@ MedHub.dashboard = {
     `;
 
     container.querySelector("#btn-dash-refresh")?.addEventListener("click", async () => {
-      MedHub.api.invalidateCache("bills:", "medicines:", "batches:");
+      MedHub.api.invalidateCache("bills:", "medicines:", "batches:", "purchases:", "dashboard:");
       await this.render(container);
       MedHub.toast("Dashboard stats updated!", "success");
     });
@@ -264,6 +277,9 @@ MedHub.dashboard = {
     container.querySelectorAll(".dashboard-wrap .stat-card-clickable").forEach(card => {
       card.addEventListener("click", () => {
         const nav = card.dataset.nav;
+        if (card.dataset.invTab && MedHub.inventory) {
+          MedHub.inventory.currentTab = card.dataset.invTab;
+        }
         if (nav && MedHub.router?.navigate) MedHub.router.navigate(nav);
       });
     });
