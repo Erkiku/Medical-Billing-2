@@ -59,7 +59,8 @@ MedHub.dashboard = {
     });
 
     const lowStockCount = normalizedMeds.filter(m => m.status === "low" || m.status === "out").length;
-    const totalUnits = Number(normalizedMeds.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
+    const totalPacks = Number(normalizedMeds.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
+    const totalUnits = Number(normalizedMeds.reduce((sum, m) => sum + (MedHub.convertPacksToUnits ? MedHub.convertPacksToUnits(m.available_qty, m.pack_size || "1x10") : (Number(m.available_qty) || 0)), 0).toFixed(0));
     const expiringSoonCount = normalizedMeds.filter(m =>
       Number(m.available_qty || 0) > 0 &&
       MedHub.isExpiringWithinMonths &&
@@ -75,7 +76,7 @@ MedHub.dashboard = {
     const monthLabel = refDate.toLocaleDateString("en-IN", { month: "short", year: "numeric" }).toUpperCase();
     const sellReturnStats = (MedHub.api && typeof MedHub.api.getSellReturnStats === "function")
       ? MedHub.api.getSellReturnStats(medicines, purchases, bills)
-      : { totalReturnPacks: 0, totalReturnValue: 0, returnSkuCount: 0 };
+      : { totalReturnPacks: 0, totalReturnUnits: 0, totalReturnValue: 0, returnSkuCount: 0 };
 
     return {
       totalSales: Number(totalSales.toFixed(2)),
@@ -90,9 +91,11 @@ MedHub.dashboard = {
       monthLabel,
       billCount: activeBills.length,
       lowStockCount,
+      totalPacks,
       totalUnits,
       expiringSoonCount,
       sellReturnQty: sellReturnStats.totalReturnPacks || 0,
+      sellReturnUnits: sellReturnStats.totalReturnUnits ?? sellReturnStats.totalReturnPacks ?? 0,
       sellReturnValue: sellReturnStats.totalReturnValue || 0,
       sellReturnSkus: sellReturnStats.returnSkuCount || 0,
       normalizedMeds,
@@ -164,7 +167,7 @@ MedHub.dashboard = {
           <div class="stat-card stat-card-clickable" id="dash-kpi-card-meds" data-nav="inventory" title="Open Medicine Inventory">
             <span class="stat-label">Catalog Medicines</span>
             <span class="stat-value" id="dash-kpi-meds">${stats.normalizedMeds.length}</span>
-            <span class="stat-note">${stats.totalUnits} total units • ${stats.expiringSoonCount} exp ≤ 2M</span>
+            <span class="stat-note">${stats.totalUnits} tabs/units (${stats.totalPacks} pks) • ${stats.expiringSoonCount} exp ≤ 2M</span>
           </div>
           <div class="stat-card ${stats.lowStockCount > 0 ? 'stat-low' : ''} stat-card-clickable" id="dash-kpi-card-low" data-nav="inventory" title="View Low & Out of Stock">
             <span class="stat-label">Low / Out of Stock</span>
@@ -179,7 +182,7 @@ MedHub.dashboard = {
           <div class="stat-card stat-return stat-card-clickable" id="dash-kpi-card-sell-return" data-nav="inventory" data-inv-tab="returns" title="View Live Sell Returns in Medicines & Stock">
             <span class="stat-label">Sell Return (Live)</span>
             <span class="stat-value" id="dash-kpi-sell-return">${stats.sellReturnQty}</span>
-            <span class="stat-note">${stats.sellReturnSkus} med${stats.sellReturnSkus === 1 ? "" : "s"} • Value ${MedHub.rupee(stats.sellReturnValue)}</span>
+            <span class="stat-note">${stats.sellReturnSkus} med${stats.sellReturnSkus === 1 ? "" : "s"} • ${stats.sellReturnUnits} tabs/units • Value ${MedHub.rupee(stats.sellReturnValue)}</span>
           </div>
         </div>
 
@@ -235,14 +238,17 @@ MedHub.dashboard = {
                 </tr>
               </thead>
               <tbody>
-                ${stats.normalizedMeds.filter(m => m.status !== "in").slice(0, 5).map(m => `
+                ${stats.normalizedMeds.filter(m => m.status !== "in").slice(0, 5).map(m => {
+                  const availFmt = MedHub.formatPackStockSmart ? MedHub.formatPackStockSmart(Number(m.available_qty || 0), m.pack_size || "1x10", m).shortText : (m.available_qty || 0);
+                  return `
                   <tr>
                     <td><strong>${m.name}</strong></td>
                     <td>${m.pack_size || "1x10"}</td>
-                    <td><strong>${m.available_qty || 0}</strong></td>
+                    <td><strong>${availFmt}</strong></td>
                     <td><span class="badge-status ${m.status === 'out' ? 'status-out' : 'status-low'}">${m.status.toUpperCase()}</span></td>
                   </tr>
-                `).join("") || `<tr><td colspan="4" class="table-empty">Sabhi medicines stock me hain!</td></tr>`}
+                `;
+                }).join("") || `<tr><td colspan="4" class="table-empty">Sabhi medicines stock me hain!</td></tr>`}
               </tbody>
             </table>
           </div>

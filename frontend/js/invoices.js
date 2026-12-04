@@ -445,7 +445,7 @@ MedHub.invoices = {
             <div class="pur-summary-banner" id="sr-summary-box" style="margin-top: 14px;">
               <div class="pur-summary-stat">
                 <span class="pur-stat-label">Returned to Stock</span>
-                <span class="pur-stat-val" style="color: #059669;" id="sr-sum-qty">+0 units</span>
+                <span class="pur-stat-val" style="color: #059669;" id="sr-sum-qty">+0 tabs</span>
               </div>
               <div class="pur-summary-stat">
                 <span class="pur-stat-label">Return Credit</span>
@@ -488,17 +488,22 @@ MedHub.invoices = {
         const disc = Number(it.discount_percent ?? it.discount ?? 0);
         const origLine = Number(it.line_total ?? (billed * rate * (1 - disc / 100)));
         const unitNet = billed > 0 ? (origLine / billed) : 0;
+        const pStr = it.pack_size || "1x10";
+        const billedFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(billed, pStr, it).shortText : String(billed);
+        const keptFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(kept, pStr, it).shortText : String(kept);
+        const retFmt = retVal > 0 && MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(retVal, pStr, it).shortText : "";
         return `
           <tr>
-            <td><strong>${it.medicine_name || it.name}</strong></td>
+            <td><strong>${it.medicine_name || it.name}</strong><div style="font-size:10px;color:#64748b;">${pStr}</div></td>
             <td><code>${it.batch_no || "—"}</code></td>
-            <td style="text-align: center; font-weight: 700;">${billed}</td>
+            <td style="text-align: center; font-weight: 700;">${billedFmt}</td>
             <td style="text-align: right;">₹${rate.toFixed(2)}</td>
             <td style="text-align: center;">${disc}%</td>
             <td style="text-align: center;">
               <input type="number" class="input-field sr-ret-qty-input" data-idx="${idx}" min="0" max="${billed}" step="1" value="${retVal}" style="width: 82px; text-align: center; font-weight: 800; color: #b91c1c; padding: 4px 6px;" />
+              <div class="sr-ret-hint" style="font-size:10px;color:#b91c1c;font-weight:700;">${retFmt}</div>
             </td>
-            <td style="text-align: center; font-weight: 700; color: #1d4ed8;">${kept}</td>
+            <td style="text-align: center; font-weight: 700; color: #1d4ed8;">${keptFmt}</td>
             <td style="text-align: right; color: #dc2626; font-weight: 700;">-${MedHub.rupee(retVal * unitNet)}</td>
             <td style="text-align: right; font-weight: 700;">${MedHub.rupee(kept * unitNet)}</td>
           </tr>
@@ -514,7 +519,7 @@ MedHub.invoices = {
       const tEl = document.getElementById("sr-sum-new-total");
       const sLbl = document.getElementById("sr-sum-settle-lbl");
       const sVal = document.getElementById("sr-sum-settle-val");
-      if (qEl) qEl.innerText = `+${calc.totalReturnQty} units`;
+      if (qEl) qEl.innerText = `+${calc.totalReturnQty} tabs/units`;
       if (rEl) rEl.innerText = `-${MedHub.rupee(calc.returnAmount)}`;
       if (tEl) tEl.innerText = MedHub.rupee(calc.newGrand);
       if (sLbl && sVal) {
@@ -548,9 +553,14 @@ MedHub.invoices = {
       const origLine = Number(rawItems[idx]?.line_total ?? (billed * rate * (1 - disc / 100)));
       const unitNet = billed > 0 ? (origLine / billed) : 0;
       const kept = Math.max(0, Number((billed - v).toFixed(4)));
+      const pStr = rawItems[idx]?.pack_size || "1x10";
+      const keptFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(kept, pStr, rawItems[idx] || "").shortText : String(kept);
+      const retHintTxt = v > 0 && MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(v, pStr, rawItems[idx] || "").shortText : "";
       if (row) {
+        const hintEl = row.querySelector(".sr-ret-hint");
+        if (hintEl) hintEl.textContent = retHintTxt;
         const tds = row.querySelectorAll("td");
-        if (tds[6]) tds[6].innerText = String(kept);
+        if (tds[6]) tds[6].innerText = keptFmt;
         if (tds[7]) tds[7].innerText = `-${MedHub.rupee(v * unitNet)}`;
         if (tds[8]) tds[8].innerText = MedHub.rupee(kept * unitNet);
       }

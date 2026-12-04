@@ -54,9 +54,10 @@ MedHub.inventory = {
     (this.medicinesList || []).forEach(m => {
       const k = norm(m?.name) || String(m?.id || "");
       const rec = retStats.byMed?.get ? retStats.byMed.get(k) : null;
-      m._liveSellReturnQty = rec ? Number(((rec.purchaseQty || 0) + (rec.directQty || 0) + (rec.billQty || 0)).toFixed(2)) : 0;
+      m._liveSellReturnQty = rec ? Number(((rec.purchaseQty || 0) + (rec.directQty || 0) + (rec.billQty || 0)).toFixed(4)) : 0;
+      m._liveSellReturnUnits = rec ? Number((rec.totalUnits ?? (((rec.purchaseQty || 0) + (rec.directQty || 0) + (rec.billQty || 0)) * (MedHub.parsePackSize ? MedHub.parsePackSize(m.pack_size || "1x10").unitsPerPack : 10))).toFixed(2)) : 0;
       m._liveSellReturnVal = rec ? Number(((rec.purchaseVal || 0) + (rec.directVal || 0) + (rec.billVal || 0)).toFixed(2)) : 0;
-      m._directSellReturnQty = rec ? Number((rec.directQty || 0).toFixed(2)) : 0;
+      m._directSellReturnQty = rec ? Number((rec.directQty || 0).toFixed(4)) : 0;
     });
     return retStats;
   },
@@ -79,7 +80,8 @@ MedHub.inventory = {
     const lowStockCount = this.medicinesList.filter(m => m.status === "low").length;
     const outStockCount = this.medicinesList.filter(m => m.status === "out").length;
     const expiringSoonCount = this.medicinesList.filter(m => this.isMedicineExpiringSoon(m, 2)).length;
-    const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
+    const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (MedHub.convertPacksToUnits ? MedHub.convertPacksToUnits(m.available_qty, m.pack_size || "1x10") : (Number(m.available_qty) || 0)), 0).toFixed(0));
+    const totalPacks = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("inventory");
 
@@ -118,7 +120,7 @@ MedHub.inventory = {
           <div class="stat-card stat-card-clickable" data-tab="all" id="inv-kpi-card-all" title="Show All Medicines">
             <span class="stat-label">Total Medicines (SKUs)</span>
             <span class="stat-value" id="inv-kpi-skus">${totalSkus}</span>
-            <span class="stat-note" id="inv-kpi-units">${totalUnits} total units in stock</span>
+            <span class="stat-note" id="inv-kpi-units">${totalUnits} tabs/units (${totalPacks} pks)</span>
           </div>
           <div class="stat-card stat-low stat-card-clickable" data-tab="low" id="inv-kpi-card-low" title="Filter Low Stock">
             <span class="stat-label">Low Stock Alert</span>
@@ -137,7 +139,7 @@ MedHub.inventory = {
           </div>
           <div class="stat-card stat-return stat-card-clickable ${this.currentTab === 'returns' ? 'active-filter' : ''}" data-tab="returns" id="inv-kpi-card-returns" title="Click to view medicines with Sell Returns">
             <span class="stat-label">Sell Return (Live)</span>
-            <span class="stat-value" id="inv-kpi-returns">${retStats.totalReturnPacks}</span>
+            <span class="stat-value" id="inv-kpi-returns">${retStats.totalReturnUnits ?? retStats.totalReturnPacks}</span>
             <span class="stat-note" id="inv-kpi-returns-sub">${retStats.returnSkuCount} meds • ${MedHub.rupee(retStats.totalReturnValue)}</span>
           </div>
           <div class="stat-card">
@@ -253,12 +255,20 @@ MedHub.inventory = {
         ? (inferredCat || "Tablet")
         : m.category;
       const unitLbl = MedHub.getUnitLabels ? MedHub.getUnitLabels(displayCat, m.name) : { singular: "tab", plural: "tabs", packUnit: "tabs/pk" };
-      const packCountUnits = MedHub.parsePackSize ? MedHub.parsePackSize(m.pack_size || "1 × 10").unitsPerPack : 10;
+      const packStr = m.pack_size || "1 × 10";
+      const packCountUnits = MedHub.parsePackSize ? MedHub.parsePackSize(packStr).unitsPerPack : 10;
       const totalInnerUnits = Number((qtyNum * packCountUnits).toFixed(2));
       const mrpNum = Number(m.mrp) > 0 ? Number(m.mrp) : (Number(m.selling_rate) || 0);
       const sellNum = Number(m.selling_rate) > 0 ? Number(m.selling_rate) : mrpNum;
       const retQty = Number(m._liveSellReturnQty || 0);
+      const retUnits = Number(m._liveSellReturnUnits || 0);
       const retVal = Number(m._liveSellReturnVal || 0);
+      const qtyFmt = MedHub.formatPackStockSmart
+        ? MedHub.formatPackStockSmart(qtyNum, packStr, { ...m, category: displayCat })
+        : { unitsPerPack: packCountUnits, packs: Math.floor(qtyNum), primaryText: `${totalInnerUnits} ${unitLbl.plural}`, packBreakdown: `${Number(qtyNum.toFixed(2))} pk`, shortText: `${totalInnerUnits} ${unitLbl.plural}` };
+      const retFmt = (retUnits > 0 && MedHub.formatUnitBreakdown)
+        ? MedHub.formatUnitBreakdown(retUnits, packStr, { ...m, category: displayCat })
+        : null;
       const statusBadge = computedStatus === "out" ? 
         `<span class="badge-status status-out">Out of Stock</span>` : 
         (computedStatus === "low" ? `<span class="badge-status status-low">Low Stock</span>` : `<span class="badge-status status-in">In Stock</span>`);
@@ -278,12 +288,12 @@ MedHub.inventory = {
           <td class="cell-nowrap">₹${mrpNum.toFixed(2)}</td>
           <td class="cell-nowrap"><strong>₹${sellNum.toFixed(2)}</strong></td>
           <td class="cell-nowrap">
-            <strong style="font-size:14px;">${Number(qtyNum.toFixed(2))}</strong>
-            <div style="font-size:10px;color:#64748b;">${totalInnerUnits} ${totalInnerUnits === 1 ? unitLbl.singular : unitLbl.plural}</div>
+            <strong style="font-size:13.5px;">${qtyFmt.primaryText}</strong>
+            ${qtyFmt.unitsPerPack > 1 && qtyFmt.totalUnits > 0 ? `<div style="font-size:10.5px;color:#1d4ed8;font-weight:700;">${qtyFmt.packBreakdown}</div>` : ""}
           </td>
           <td class="cell-nowrap">
-            ${retQty > 0
-              ? `<span class="badge-status status-out" style="font-weight:800;">-${Number(retQty.toFixed(2))}</span><div style="font-size:10px;color:#b91c1c;font-weight:700;margin-top:2px;">${MedHub.rupee(retVal)}</div>`
+            ${(retQty > 0 || retUnits > 0)
+              ? `<span class="badge-status status-out" style="font-weight:800;">-${retFmt ? retFmt.primaryText : Number(retQty.toFixed(2))}</span>${retFmt && retFmt.unitsPerPack > 1 && retFmt.packs >= 1 ? `<div style="font-size:10px;color:#991b1b;font-weight:700;">${retFmt.packBreakdown}</div>` : ""}<div style="font-size:10px;color:#b91c1c;font-weight:700;margin-top:2px;">${MedHub.rupee(retVal)}</div>`
               : `<span style="color:#94a3b8;">0</span>`}
           </td>
           <td class="cell-nowrap">
@@ -507,12 +517,12 @@ MedHub.inventory = {
               </div>
               <div class="inv-detail-card">
                 <span class="inv-detail-lbl">Available Stock</span>
-                <strong class="inv-detail-val">${Number(qtyNum.toFixed(2))} pks (${totalInnerUnits} ${unitLbl.plural})</strong>
+                <strong class="inv-detail-val">${MedHub.formatPackStockSmart ? MedHub.formatPackStockSmart(qtyNum, packStr, { ...med, category: displayCat }).shortText : `${totalInnerUnits} ${unitLbl.plural}`}</strong>
               </div>
               <div class="inv-detail-card">
                 <span class="inv-detail-lbl">Sell Return (Live)</span>
-                <strong class="inv-detail-val" style="color: ${retQty > 0 ? '#b91c1c' : '#64748b'};">
-                  ${retQty > 0 ? `-${Number(retQty.toFixed(2))} pks (${MedHub.rupee(retVal)})` : "0"}
+                <strong class="inv-detail-val" style="color: ${(retQty > 0 || Number(med._liveSellReturnUnits || 0) > 0) ? '#b91c1c' : '#64748b'};">
+                  ${(retQty > 0 || Number(med._liveSellReturnUnits || 0) > 0) ? `-${MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(med._liveSellReturnUnits ?? (retQty * packCountUnits), packStr, { ...med, category: displayCat }).shortText : Number(retQty.toFixed(2))} (${MedHub.rupee(retVal)})` : "0"}
                 </strong>
               </div>
               <div class="inv-detail-card">
@@ -541,7 +551,7 @@ MedHub.inventory = {
                     <tr style="background: #f8fafc;">
                       <th>Batch No</th>
                       <th>Expiry</th>
-                      <th style="text-align: center;">Qty (Packs)</th>
+                      <th style="text-align: center;">Qty (Tabs / Packs)</th>
                       <th style="text-align: right;">Purchase Rate</th>
                       <th style="text-align: right;">Selling Price</th>
                     </tr>
@@ -551,7 +561,7 @@ MedHub.inventory = {
                       <tr>
                         <td><code>${b.batch_no || "—"}</code></td>
                         <td>${MedHub.formatExpiry ? MedHub.formatExpiry(b.expiry_date) : (b.expiry_date || "—")}</td>
-                        <td style="text-align: center; font-weight: 700;">${Number(b.quantity || 0)}</td>
+                        <td style="text-align: center; font-weight: 700;">${MedHub.formatPackStockSmart ? MedHub.formatPackStockSmart(Number(b.quantity || 0), packStr, { ...med, category: displayCat }).shortText : Number(b.quantity || 0)}</td>
                         <td style="text-align: right;">₹${Number(b.purchase_price || 0).toFixed(2)}</td>
                         <td style="text-align: right;">₹${Number(b.selling_price || mrpNum).toFixed(2)}</td>
                       </tr>
@@ -600,7 +610,8 @@ MedHub.inventory = {
     const lowStockCount = this.medicinesList.filter(m => m.status === "low").length;
     const outStockCount = this.medicinesList.filter(m => m.status === "out").length;
     const expiringSoonCount = this.medicinesList.filter(m => this.isMedicineExpiringSoon(m, 2)).length;
-    const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
+    const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (MedHub.convertPacksToUnits ? MedHub.convertPacksToUnits(m.available_qty, m.pack_size || "1x10") : (Number(m.available_qty) || 0)), 0).toFixed(0));
+    const totalPacks = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
     const catCount = (MedHub.state.categories && MedHub.state.categories.length) || 16;
 
     // 2. Real-Time Update of Top KPI Cards
@@ -608,7 +619,7 @@ MedHub.inventory = {
     if (elSkus) elSkus.innerText = totalSkus;
 
     const elUnits = document.getElementById("inv-kpi-units");
-    if (elUnits) elUnits.innerText = `${totalUnits} total units in stock`;
+    if (elUnits) elUnits.innerText = `${totalUnits} tabs/units (${totalPacks} pks)`;
 
     const elLow = document.getElementById("inv-kpi-low");
     if (elLow) elLow.innerText = lowStockCount;
@@ -620,7 +631,7 @@ MedHub.inventory = {
     if (elExpiring) elExpiring.innerText = expiringSoonCount;
 
     const elReturns = document.getElementById("inv-kpi-returns");
-    if (elReturns) elReturns.innerText = retStats.totalReturnPacks;
+    if (elReturns) elReturns.innerText = retStats.totalReturnUnits ?? retStats.totalReturnPacks;
     const elReturnsSub = document.getElementById("inv-kpi-returns-sub");
     if (elReturnsSub) elReturnsSub.innerText = `${retStats.returnSkuCount} meds • ${MedHub.rupee(retStats.totalReturnValue)}`;
 
@@ -633,7 +644,7 @@ MedHub.inventory = {
       const v0 = statCards[0].querySelector(".stat-value");
       const n0 = statCards[0].querySelector(".stat-note");
       if (v0) v0.innerText = totalSkus;
-      if (n0) n0.innerText = `${totalUnits} total units in stock`;
+      if (n0) n0.innerText = `${totalUnits} tabs/units (${totalPacks} pks)`;
 
       const v1 = statCards[1].querySelector(".stat-value");
       if (v1) v1.innerText = lowStockCount;

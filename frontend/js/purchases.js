@@ -1572,7 +1572,10 @@ MedHub.purchases = {
                         <td>${MedHub.formatExpiry ? MedHub.formatExpiry(it.expiry_date) : MedHub.formatDate(it.expiry_date)}</td>
                         <td>${it.hsn_code || "3004"}</td>
                         <td style="text-align: right;">${Number(it.mrp || 0).toFixed(2)}</td>
-                        <td style="text-align: center; font-weight: 700;">${it.quantity}</td>
+                        <td style="text-align: center; font-weight: 700;">
+                          ${it.quantity}
+                          <div style="font-size:10px;color:#64748b;font-weight:500;">${MedHub.formatPackStockSmart ? MedHub.formatPackStockSmart(calcFallback.totalStockPacks, it.pack_size || "1x10", it).primaryText : ""}</div>
+                        </td>
                         <td style="text-align: center; font-weight: 700; color: #059669;">${freeShow}</td>
                         <td style="text-align: center; font-weight: 700; color: #b91c1c;">${retShow}</td>
                         <td style="text-align: right;">${Number(it.purchase_rate || 0).toFixed(2)}</td>

@@ -15,7 +15,7 @@ MedHub.billing = {
   _doctorEditedByUser: false,
 
   getEffectiveStockForMed(med, excludeCartIdx = -1) {
-    if (!med) return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity };
+    if (!med) return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity, unitsPerPack: 1 };
     const norm = (s) => String(s || "").trim().toLowerCase();
     const medId = med.medicine_id || med.id;
     const medName = norm(med.name || med.medicine_name);
@@ -25,15 +25,31 @@ MedHub.billing = {
     const catMed = catalogPool.find(m =>
       (medId && String(m.id) === String(medId)) || (medName && norm(m.name) === medName)
     );
-    const rawAvail = catMed && catMed.available_qty !== undefined
-      ? Number(catMed.available_qty)
-      : (med.available_qty !== undefined
-        ? Number(med.available_qty)
-        : (med.chosenBatch && med.chosenBatch.quantity !== undefined
-          ? Number(med.chosenBatch.quantity)
-          : (med.max_stock !== undefined && Number(med.max_stock) < 999 ? Number(med.max_stock) : undefined)));
-    if (rawAvail === undefined || Number.isNaN(rawAvail)) {
-      return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity };
+    const packSizeStr = catMed?.pack_size || med.pack_size || "1x10";
+    const parsedPack = MedHub.parsePackSize ? MedHub.parsePackSize(packSizeStr) : { unitsPerPack: 10 };
+    const unitsPerPack = Math.max(1, Number(med.units_per_pack || parsedPack.unitsPerPack || 10));
+
+    let rawAvailUnits;
+    if (catMed && catMed.available_qty !== undefined) {
+      rawAvailUnits = MedHub.convertPacksToUnits
+        ? MedHub.convertPacksToUnits(catMed.available_qty, packSizeStr)
+        : Number((Number(catMed.available_qty) * unitsPerPack).toFixed(2));
+    } else if (med.available_qty !== undefined) {
+      rawAvailUnits = MedHub.convertPacksToUnits
+        ? MedHub.convertPacksToUnits(med.available_qty, packSizeStr)
+        : Number((Number(med.available_qty) * unitsPerPack).toFixed(2));
+    } else if (med.chosenBatch && med.chosenBatch.quantity !== undefined) {
+      rawAvailUnits = MedHub.convertPacksToUnits
+        ? MedHub.convertPacksToUnits(med.chosenBatch.quantity, packSizeStr)
+        : Number((Number(med.chosenBatch.quantity) * unitsPerPack).toFixed(2));
+    } else if (med.max_stock !== undefined && Number(med.max_stock) < 9999) {
+      const mVal = Number(med.max_stock);
+      rawAvailUnits = med.max_stock_is_units
+        ? mVal
+        : Number((mVal * unitsPerPack).toFixed(2));
+    }
+    if (rawAvailUnits === undefined || Number.isNaN(rawAvailUnits)) {
+      return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity, unitsPerPack };
     }
 
     let editAllow = 0;
@@ -42,7 +58,8 @@ MedHub.billing = {
       const matchId = medId && oi.medicine_id && String(oi.medicine_id) === String(medId);
       const matchName = medName && norm(oi.medicine_name || oi.name) === medName;
       if (matchId || matchName) {
-        editAllow += (Number(oi.quantity) || 0) + Math.max(0, Number(oi.free_qty) || 0);
+        const rawEditQty = (Number(oi.quantity) || 0) + Math.max(0, Number(oi.free_qty) || 0);
+        editAllow += oi.qty_unit === "pack" ? Number((rawEditQty * unitsPerPack).toFixed(2)) : rawEditQty;
       }
     }
 
@@ -53,13 +70,23 @@ MedHub.billing = {
       const matchId = medId && ci.medicine_id && String(ci.medicine_id) === String(medId);
       const matchName = medName && norm(ci.name || ci.medicine_name) === medName;
       if (matchId || matchName) {
-        inCartQty += (Number(ci.quantity) || 0) + Math.max(0, Number(ci.free_qty) || 0);
+        const rawCartQty = (Number(ci.quantity) || 0) + Math.max(0, Number(ci.free_qty) || 0);
+        inCartQty += ci.qty_unit === "pack" ? Number((rawCartQty * unitsPerPack).toFixed(2)) : rawCartQty;
       }
     });
 
-    const totalStock = Math.max(0, Number((rawAvail + editAllow).toFixed(4)));
-    const remaining = Math.max(0, Number((totalStock - inCartQty).toFixed(4)));
-    return { tracked: true, totalStock, inCartQty, remaining };
+    const totalStock = Math.max(0, Number((rawAvailUnits + editAllow).toFixed(2)));
+    const remaining = Math.max(0, Number((totalStock - inCartQty).toFixed(2)));
+    return {
+      tracked: true,
+      unitsPerPack,
+      packSize: packSizeStr,
+      totalStock,
+      inCartQty,
+      remaining,
+      totalStockPacks: Number((totalStock / unitsPerPack).toFixed(4)),
+      remainingPacks: Number((remaining / unitsPerPack).toFixed(4))
+    };
   },
 
   getDefaultStoreDoctor() {
@@ -219,6 +246,7 @@ MedHub.billing = {
                   </td>
                   <td class="marg-cell-td">
                     <input type="number" id="marg-prod-qty" class="marg-grid-input text-right" value="1" min="1" />
+                    <div id="marg-qty-smart-hint" style="font-size:9.5px;color:#1d4ed8;text-align:right;white-space:nowrap;line-height:1.1;margin-top:2px;"></div>
                   </td>
                   <td class="marg-cell-td">
                     <input type="number" id="marg-prod-free" class="marg-grid-input text-right" value="0" min="0" />
@@ -383,12 +411,17 @@ MedHub.billing = {
       : (unitsPerPack > 0 ? stripMrp / unitsPerPack : stripMrp);
 
     const unitLbl = MedHub.getUnitLabels ? MedHub.getUnitLabels(item) : { singular: "tab", plural: "tabs", packUnit: "tabs/pk" };
-    const totalStockInner = (stockRaw !== undefined && stockRaw !== null && stockRaw !== "" && !isNaN(Number(stockRaw)))
-      ? Number((Number(stockRaw) * unitsPerPack).toFixed(0))
+    const hasStock = stockRaw !== undefined && stockRaw !== null && stockRaw !== "" && !isNaN(Number(stockRaw));
+    const stockFmt = (hasStock && MedHub.formatPackStockSmart)
+      ? MedHub.formatPackStockSmart(Number(stockRaw), item.pack_size || "1x10", item)
       : null;
-    const stockDisplay = totalStockInner !== null
-      ? `${Number(stockRaw)} pk (${totalStockInner} ${totalStockInner === 1 ? unitLbl.singular : unitLbl.plural})`
-      : "—";
+    const stockDisplay = stockFmt
+      ? (stockFmt.unitsPerPack <= 1 && Number(stockRaw) > 0
+        ? `${Number(stockRaw)} pk (${stockFmt.primaryText})`
+        : stockFmt.shortText)
+      : (hasStock
+        ? `${Number(stockRaw)} pk (${Number((Number(stockRaw) * unitsPerPack).toFixed(0))} ${unitLbl.plural})`
+        : "—");
 
     return `
       <div class="marg-inspector-grid">
@@ -425,6 +458,15 @@ MedHub.billing = {
     return MedHub.state.cart.map((it, idx) => {
       const freeVal = Number(it.free_qty || 0);
       const disVal = Number(it.discount_percent || 0);
+      const packStr = it.pack_size || "1x10";
+      const parsedP = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+      const unitsPerPack = Math.max(1, Number(it.units_per_pack || parsedP.unitsPerPack || 10));
+      const qtyFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(it.quantity, packStr, it) : null;
+      const qtyHint = qtyFmt
+        ? (qtyFmt.packs >= 1 ? qtyFmt.packBreakdown : qtyFmt.primaryText)
+        : "";
+      const freeFmt = (freeVal > 0 && MedHub.formatUnitBreakdown) ? MedHub.formatUnitBreakdown(freeVal, packStr, it) : null;
+      const freeHint = freeFmt ? (freeFmt.packs >= 1 ? freeFmt.packBreakdown : freeFmt.primaryText) : "";
       return `
         <tr data-index="${idx}" class="marg-cart-row">
           <td class="text-center">${idx + 1}</td>
@@ -432,18 +474,20 @@ MedHub.billing = {
             <strong>${it.name}</strong>
           </td>
           <td class="text-center">
-            ${it.pack_size || "1x10"}
-            <div style="font-size:9.5px;color:#64748b;white-space:nowrap;">${(MedHub.parsePackSize ? MedHub.parsePackSize(it.pack_size || "1x10").unitsPerPack : (it.units_per_pack || 10))} ${(MedHub.getUnitLabels ? MedHub.getUnitLabels(it).packUnit : "tabs/pk")}</div>
+            ${packStr}
+            <div style="font-size:9.5px;color:#64748b;white-space:nowrap;">${unitsPerPack} ${(MedHub.getUnitLabels ? MedHub.getUnitLabels(it).packUnit : "tabs/pk")}</div>
           </td>
           <td class="text-center"><span class="badge-code">${it.batch_no || "BT-DEFAULT"}</span></td>
           <td class="text-center"><span class="badge-exp-month">${MedHub.formatExpiry(it.expiry_date)}</span></td>
           <td class="text-right">
-            <input type="number" class="marg-grid-input cart-qty-input text-right" min="1" max="${it.max_stock || 999}"
+            <input type="number" class="marg-grid-input cart-qty-input text-right" min="1" max="${it.max_stock || 9999}"
               value="${it.quantity}" data-index="${idx}" />
+            <div class="cart-qty-smart-hint" style="font-size:9.5px;color:#1d4ed8;white-space:nowrap;line-height:1.1;margin-top:2px;">${qtyHint}</div>
           </td>
           <td class="text-right">
             <input type="number" class="marg-grid-input cart-free-input text-right" min="0"
               value="${freeVal}" data-index="${idx}" />
+            <div class="cart-free-smart-hint" style="font-size:9.5px;color:#16a34a;white-space:nowrap;line-height:1.1;margin-top:2px;">${freeHint}</div>
           </td>
           <td class="text-right">₹${Number(it.mrp ?? it.rate).toFixed(2)}</td>
           <td class="text-right">
@@ -687,13 +731,33 @@ MedHub.billing = {
       });
     };
 
-    // Helper: Recalculate Marg Item Amount (Qty * Per-Tablet MRP * (1 - Dis%/100))
+    // Helper: Recalculate Marg Item Amount (Qty * Per-Tablet MRP * (1 - Dis%/100)) & live Pack+Tabs hint
+    const updateQtySmartHint = () => {
+      const hintEl = container.querySelector("#marg-qty-smart-hint");
+      if (!hintEl) return;
+      const qVal = parseFloat(qtyInput?.value) || 0;
+      const fVal = Math.max(0, parseFloat(freeInput?.value) || 0);
+      const packStr = packInput?.value?.trim() || currentSelectedMed?.pack_size || "";
+      if (qVal <= 0 || (!packStr && !currentSelectedMed)) {
+        hintEl.textContent = "";
+        return;
+      }
+      const fmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(qVal, packStr || "1x10", currentSelectedMed || "") : null;
+      if (!fmt) {
+        hintEl.textContent = "";
+        return;
+      }
+      const freeTxt = fVal > 0 ? ` + ${fVal} free` : "";
+      hintEl.textContent = (fmt.packs >= 1 ? fmt.packBreakdown : fmt.primaryText) + freeTxt;
+    };
+
     const recalcMargAmount = () => {
       const q = parseFloat(qtyInput?.value) || 0;
       const r = parseFloat(rateInput?.value) || 0;
       const d = Math.min(100, Math.max(0, parseFloat(itemDisInput?.value) || 0));
       const net = Math.max(0, q * r * (1 - d / 100));
       if (amountInput) amountInput.value = net.toFixed(2);
+      updateQtySmartHint();
     };
 
     // Recompute 1-Tablet MRP dynamically when pack size changes
@@ -790,6 +854,9 @@ MedHub.billing = {
         const effRemain = self.getEffectiveStockForMed(m).remaining;
         const isOut = Number(m.available_qty || 0) <= 0 || effRemain <= 0;
         const stStatus = isOut ? "out" : (MedHub.computeStockStatus ? MedHub.computeStockStatus(m.available_qty) : (m.available_qty <= 1 ? "low" : "in"));
+        const stockFmt = (!isOut && MedHub.formatUnitBreakdown)
+          ? MedHub.formatUnitBreakdown(effRemain, m.pack_size || "1x10", m)
+          : null;
         return `
         <div class="search-item ${idx === highlightedIndex ? 'highlighted' : ''} ${isOut ? 'search-item-out' : ''}" data-id="${m.id}" data-idx="${idx}" data-out="${isOut ? '1' : '0'}" aria-disabled="${isOut ? 'true' : 'false'}">
           <div class="search-item-left">
@@ -801,7 +868,7 @@ MedHub.billing = {
               ${m.drug_schedule || 'General'}
             </span>
             <span class="search-item-stock ${stStatus === 'out' ? 'stock-out' : (stStatus === 'low' ? 'stock-low' : 'stock-in')}">
-              ${isOut ? 'Out of Stock (0)' : `Stock: ${m.available_qty || 0}`}
+              ${isOut ? 'Out of Stock (0)' : `Stock: ${stockFmt ? stockFmt.shortText : effRemain}`}
             </span>
             <span class="search-item-mrp">₹${tabM.toFixed(2)}/${uLbl.singular}</span>
           </div>
@@ -1035,8 +1102,8 @@ MedHub.billing = {
       const disPct = Math.min(100, Math.max(0, parseFloat(itemDisInput?.value) || 0));
       const pack = packInput?.value?.trim() || "1x10";
       const packInfo = MedHub.parsePackSize ? MedHub.parsePackSize(pack) : { unitsPerPack: 10 };
-      const unitsPerPack = packInfo.unitsPerPack;
-      const totalTablets = Math.max(0, Number(((q + freeQty) * unitsPerPack).toFixed(2)));
+      const unitsPerPack = Math.max(1, packInfo.unitsPerPack || 1);
+      const totalTablets = Math.max(0, Number((q + freeQty).toFixed(2)));
       const batch = batchInput?.value?.trim() || "BT-DEFAULT";
       const exp = expInput?.value?.trim() || "11/28";
       const net = Math.max(0, Number((q * r * (1 - disPct / 100)).toFixed(2)));
@@ -1062,8 +1129,10 @@ MedHub.billing = {
           return;
         }
         if ((q + freeQty) > stockInfo.remaining) {
-          MedHub.toast(`⚠️ ${resolvedMed.name || prodName} ka sirf ${stockInfo.remaining} stock available hai!`, "warning");
+          const remFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(stockInfo.remaining, resolvedMed.pack_size || pack, resolvedMed).shortText : stockInfo.remaining;
+          MedHub.toast(`⚠️ ${resolvedMed.name || prodName} ka sirf ${remFmt} stock available hai!`, "warning");
           if (qtyInput) qtyInput.value = Math.max(1, Math.floor(stockInfo.remaining) || stockInfo.remaining);
+          updateQtySmartHint();
           focusAndSelect(qtyInput);
           return;
         }
@@ -1075,9 +1144,11 @@ MedHub.billing = {
         : pickCachedBatchForMed(resolvedMed, batchInput?.value?.trim());
       if (resolvedMed && resolvedBatch && !resolvedMed.chosenBatch) resolvedMed.chosenBatch = resolvedBatch;
       const batchId = resolvedBatch?.id || null;
-      const maxStock = (resolvedMed && resolvedMed.available_qty !== undefined)
-        ? Number(resolvedMed.available_qty)
-        : (resolvedBatch && resolvedBatch.quantity !== undefined ? Number(resolvedBatch.quantity) : 999);
+      const maxStock = (resolvedMed && stockInfo.tracked)
+        ? stockInfo.totalStock
+        : (resolvedBatch && resolvedBatch.quantity !== undefined
+          ? Number(((Number(resolvedBatch.quantity) || 0) * unitsPerPack).toFixed(2))
+          : 9999);
       const sch = resolvedMed?.drug_schedule || "General";
       const comp = resolvedMed?.salt_composition || "";
 
@@ -1085,6 +1156,9 @@ MedHub.billing = {
       if (existing) {
         existing.quantity += q;
         existing.free_qty = (Number(existing.free_qty) || 0) + freeQty;
+        existing.qty_unit = "tablet";
+        existing.units_per_pack = unitsPerPack;
+        existing.total_tablets = Number(((Number(existing.quantity) || 0) + (Number(existing.free_qty) || 0)).toFixed(2));
         existing.mrp = r;
         existing.rate = r;
         existing.discount_percent = disPct;
@@ -1098,6 +1172,7 @@ MedHub.billing = {
           salt_composition: comp,
           pack_size: pack,
           units_per_pack: unitsPerPack,
+          qty_unit: "tablet",
           total_tablets: totalTablets,
           drug_schedule: sch,
           batch_id: batchId,
@@ -1111,7 +1186,8 @@ MedHub.billing = {
           free_qty: freeQty,
           discount_percent: disPct,
           line_total: net,
-          max_stock: maxStock
+          max_stock: maxStock,
+          max_stock_is_units: Boolean(resolvedMed && stockInfo.tracked) || Boolean(resolvedBatch && resolvedBatch.quantity !== undefined)
         };
         MedHub.state.cart.push(added);
         self.inspectedItem = added;
@@ -1129,6 +1205,8 @@ MedHub.billing = {
       self.updateCartUI();
       if (inspectorEl) inspectorEl.innerHTML = self.renderItemInspector(self.inspectedItem);
 
+      const hintElReset = container.querySelector("#marg-qty-smart-hint");
+      if (hintElReset) hintElReset.textContent = "";
       // Reset Marg Row inputs
       if (prodInput) prodInput.value = "";
       if (packInput) packInput.value = "";
@@ -1176,7 +1254,8 @@ MedHub.billing = {
         const d = Math.min(100, Math.max(0, parseFloat(rowEl?.querySelector(".cart-dis-input")?.value) || 0));
         const stockInfo = self.getEffectiveStockForMed(it, idx);
         if (stockInfo.tracked && (q + f) > stockInfo.remaining) {
-          MedHub.toast(`⚠️ ${it.name} ka maximum ${stockInfo.remaining} stock available hai!`, "warning");
+          const maxFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(stockInfo.remaining, it.pack_size || "1x10", it).shortText : stockInfo.remaining;
+          MedHub.toast(`⚠️ ${it.name} ka maximum ${maxFmt} stock available hai!`, "warning");
           if (target.classList.contains("cart-free-input")) {
             f = Math.max(0, stockInfo.remaining - q);
             if (rowEl?.querySelector(".cart-free-input")) rowEl.querySelector(".cart-free-input").value = f;
@@ -1192,8 +1271,24 @@ MedHub.billing = {
         }
         it.quantity = q;
         it.free_qty = f;
+        it.qty_unit = "tablet";
+        it.total_tablets = Number((q + f).toFixed(2));
         it.discount_percent = d;
         it.line_total = Math.max(0, Number((q * (Number(it.rate) || 0) * (1 - d / 100)).toFixed(2)));
+        const qHintEl = rowEl?.querySelector(".cart-qty-smart-hint");
+        if (qHintEl && MedHub.formatUnitBreakdown) {
+          const qFmt = MedHub.formatUnitBreakdown(q, it.pack_size || "1x10", it);
+          qHintEl.textContent = qFmt.packs >= 1 ? qFmt.packBreakdown : qFmt.primaryText;
+        }
+        const fHintEl = rowEl?.querySelector(".cart-free-smart-hint");
+        if (fHintEl && MedHub.formatUnitBreakdown) {
+          if (f > 0) {
+            const fFmt = MedHub.formatUnitBreakdown(f, it.pack_size || "1x10", it);
+            fHintEl.textContent = fFmt.packs >= 1 ? fFmt.packBreakdown : fFmt.primaryText;
+          } else {
+            fHintEl.textContent = "";
+          }
+        }
         const amtCell = rowEl?.querySelector("td:nth-child(10) strong");
         if (amtCell) amtCell.innerText = `₹${it.line_total.toFixed(2)}`;
         self.inspectedItem = it;
@@ -1313,7 +1408,11 @@ MedHub.billing = {
     const batches = await MedHub.api.getBatches(med.id);
     const chosenBatch = (batches && batches.length) ? batches[0] : null;
 
-    const rate = Number(med.mrp || med.selling_rate || (chosenBatch ? chosenBatch.selling_price : 0) || 0);
+    const packStr = med.pack_size || "1x10";
+    const packInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+    const unitsPerPack = Math.max(1, packInfo.unitsPerPack || 1);
+    const stripMrp = Number(med.mrp || med.selling_rate || (chosenBatch ? chosenBatch.selling_price : 0) || 0);
+    const rate = unitsPerPack > 1 ? Number((stripMrp / unitsPerPack).toFixed(2)) : stripMrp;
     const batchNo = chosenBatch ? chosenBatch.batch_no : "BT-" + (med.barcode || "001");
     const expiry = chosenBatch ? chosenBatch.expiry_date : (med.nearest_expiry || "2028-11");
     const batchId = chosenBatch ? chosenBatch.id : null;
@@ -1321,25 +1420,34 @@ MedHub.billing = {
     const existing = MedHub.state.cart.find(it => it.medicine_id === med.id && it.batch_no === batchNo);
     if (existing) {
       existing.quantity += 1;
-      existing.line_total = existing.quantity * existing.rate;
+      existing.qty_unit = "tablet";
+      existing.units_per_pack = unitsPerPack;
+      existing.total_tablets = Number(((Number(existing.quantity) || 0) + (Number(existing.free_qty) || 0)).toFixed(2));
+      existing.line_total = Number((existing.quantity * existing.rate).toFixed(2));
     } else {
       MedHub.state.cart.push({
         medicine_id: med.id,
         name: med.name,
         company: med.company,
         salt_composition: med.salt_composition,
-        pack_size: med.pack_size || "1x10",
+        pack_size: packStr,
+        units_per_pack: unitsPerPack,
+        qty_unit: "tablet",
+        total_tablets: 1,
         drug_schedule: med.drug_schedule || "General",
         batch_id: batchId,
         batch_no: batchNo,
         expiry_date: expiry,
+        strip_mrp: stripMrp,
+        per_tab_mrp: rate,
         mrp: rate,
         rate: rate,
         quantity: 1,
         free_qty: 0,
         discount_percent: 0,
         line_total: rate,
-        max_stock: (chosenBatch && chosenBatch.quantity !== undefined ? Number(chosenBatch.quantity) : (med.available_qty !== undefined ? Number(med.available_qty) : 999))
+        max_stock: stockCheck.tracked ? stockCheck.totalStock : 9999,
+        max_stock_is_units: Boolean(stockCheck.tracked)
       });
     }
 
@@ -1518,6 +1626,8 @@ MedHub.billing = {
         medicine_name: it.medicine_name || it.name || "Medicine",
         pack_size: packStr,
         units_per_pack: it.units_per_pack || packInfo.unitsPerPack || 10,
+        qty_unit: it.qty_unit || "tablet",
+        total_tablets: Number((q + (Number(it.free_qty) || 0)).toFixed(2)),
         batch_no: it.batch_no || "BT-01",
         expiry_date: it.expiry_date || "",
         drug_schedule: it.drug_schedule || "General (OTC / Non-Rx)",
@@ -1529,7 +1639,8 @@ MedHub.billing = {
         free_qty: Number(it.free_qty || 0),
         discount_percent: disPct,
         line_total: Number(net),
-        max_stock: it.max_stock || 999
+        max_stock: it.max_stock || 9999,
+        max_stock_is_units: Boolean(it.max_stock_is_units)
       };
     });
     this.inspectedItem = MedHub.state.cart[MedHub.state.cart.length - 1] || null;
@@ -1575,10 +1686,12 @@ MedHub.billing = {
       const st = this.getEffectiveStockForMed(cit, ci);
       const reqQty = (Number(cit.quantity) || 0) + Math.max(0, Number(cit.free_qty) || 0);
       if (st.tracked && (st.totalStock <= 0 || reqQty > st.remaining)) {
+        const reqFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(reqQty, cit.pack_size || "1x10", cit).shortText : reqQty;
+        const remFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(st.remaining, cit.pack_size || "1x10", cit).shortText : st.remaining;
         MedHub.toast(
           st.totalStock <= 0
             ? `⛔ ${cit.name} Out of Stock hai (Stock: 0) — please cart se remove karein!`
-            : `⚠️ ${cit.name} ki billed quantity (${reqQty}) available stock (${st.remaining}) se zyada hai!`,
+            : `⚠️ ${cit.name} ki billed quantity (${reqFmt}) available stock (${remFmt}) se zyada hai!`,
           "error"
         );
         return;
@@ -1772,7 +1885,11 @@ MedHub.billing = {
           ↩ SALES RETURN ADJUSTMENT ${retMeta.returned_from_bill_no ? `(Original Bill #${retMeta.returned_from_bill_no})` : ""}
         </div>
         <div style="color: #7f1d1d;">
-          ${retItemsList.map(r => `${r.medicine_name || r.name} (Ret: ${r.return_qty ?? r.quantity} = -₹${Number(r.return_amount || 0).toFixed(2)})`).join(" • ")}
+          ${retItemsList.map(r => {
+            const rq = r.return_qty ?? r.quantity ?? 0;
+            const rFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(rq, r.pack_size || "1x10", r).shortText : rq;
+            return `${r.medicine_name || r.name} (Ret: ${rFmt} = -₹${Number(r.return_amount || 0).toFixed(2)})`;
+          }).join(" • ")}
         </div>
         <div style="margin-top: 3px; font-weight: 700; color: #0f172a;">
           Return Credit: -₹${Number(retMeta.return_amount || 0).toFixed(2)}
@@ -1809,7 +1926,10 @@ MedHub.billing = {
       `Patient: ${bill.customer_name || "Walk-in Customer"}\n` +
       `Doctor: ${bill.doctor_name || "Self"}\n\n` +
       `*Items:*\n` +
-      items.map(it => `• ${it.medicine_name || it.name || "Item"} (${it.quantity} qty @ MRP ₹${Number(it.mrp ?? it.rate ?? 0).toFixed(2)}) - ₹${Number(it.line_total || (it.quantity * it.rate) || 0).toFixed(2)}`).join("\n") +
+      items.map(it => {
+        const qFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(Number(it.quantity || 1), it.pack_size || "1x10", it).shortText : `${it.quantity} qty`;
+        return `• ${it.medicine_name || it.name || "Item"} (${qFmt} @ MRP ₹${Number(it.mrp ?? it.rate ?? 0).toFixed(2)}) - ₹${Number(it.line_total || (it.quantity * it.rate) || 0).toFixed(2)}`;
+      }).join("\n") +
       (Number(bill.discount) > 0 ? `\n\nSubtotal: ₹${Number(bill.subtotal || 0).toFixed(2)}\nDiscount${bill.discount_percent_applied ? ` (${bill.discount_percent_applied}%)` : ""}: -₹${Number(bill.discount).toFixed(2)}` : "\n") +
       `\n*Total Amount:* ₹${Number(bill.grand_total).toFixed(2)}\n` +
       `*Status:* ${isPaid ? "PAID" : `DUE (₹${dueAmt.toFixed(2)} Pending)`}\n\n` +
@@ -1918,7 +2038,11 @@ MedHub.billing = {
                       const expFormatted = MedHub.formatExpiry(it.expiry_date);
                       const oldMrpVal = Number(it.old_mrp || 0).toFixed(2);
                       const rateVal = Number(it.mrp ?? it.rate ?? 0).toFixed(2);
-                      const qtyVal = Number(it.quantity || 1).toFixed(2);
+                      const qNum = Number(it.quantity || 1);
+                      const qFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(qNum, it.pack_size || "1x10", it) : null;
+                      const qtyDisplay = qFmt
+                        ? (qFmt.packs >= 1 ? `<div>${qFmt.primaryText}</div><div style="font-size:9px;color:#555;font-weight:500;">(${qFmt.packBreakdown})</div>` : qFmt.primaryText)
+                        : Number(qNum).toFixed(2);
                       const totalVal = Number(it.line_total || (it.quantity * it.rate) || 0).toFixed(2);
                       return `
                         <tr>
@@ -1929,7 +2053,7 @@ MedHub.billing = {
                           </td>
                           <td style="text-align: center;">${oldMrpVal}</td>
                           <td style="text-align: center;">${it.batch_no || "BT-" + String(i + 1).padStart(2, "0")}</td>
-                          <td style="text-align: center; font-weight: 700;">${qtyVal}</td>
+                          <td style="text-align: center; font-weight: 700;">${qtyDisplay}</td>
                           <td style="text-align: center;">${it.pack_size || "1X10"}</td>
                           <td style="text-align: center;">${expFormatted}</td>
                           <td style="text-align: right;">${rateVal}</td>
@@ -2022,15 +2146,18 @@ MedHub.billing = {
 
                 <!-- Digital Items Breakdown -->
                 <div class="digital-items-list">
-                  ${items.map(it => `
+                  ${items.map(it => {
+                    const dqFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(Number(it.quantity || 1), it.pack_size || "1x10", it).shortText : it.quantity;
+                    return `
                     <div class="digital-item-row">
                       <div>
                         <div class="digital-item-name">${it.medicine_name || it.name || "Medicine"}</div>
-                        <div class="digital-item-meta">Qty: ${it.quantity} | MRP: ₹${Number(it.mrp ?? it.rate ?? 0).toFixed(2)} | Batch: ${it.batch_no || "BT-01"} | Exp: ${MedHub.formatExpiry(it.expiry_date)}</div>
+                        <div class="digital-item-meta">Qty: ${dqFmt} | MRP: ₹${Number(it.mrp ?? it.rate ?? 0).toFixed(2)} | Batch: ${it.batch_no || "BT-01"} | Exp: ${MedHub.formatExpiry(it.expiry_date)}</div>
                       </div>
                       <div class="digital-item-price">₹${Number(it.line_total || (it.quantity * it.rate) || 0).toFixed(2)}</div>
                     </div>
-                  `).join("")}
+                  `;
+                  }).join("")}
                 </div>
 
                 ${(Number(bill.discount) > 0 || Number(bill.gst_amount) > 0) ? `

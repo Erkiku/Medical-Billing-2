@@ -547,7 +547,7 @@ MedHub.COPYRIGHT_TEXT = "© 2026 MediCare Pharma OS. All Rights Reserved.";
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261204f" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261204g" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -909,7 +909,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261204f";
+    return "images/sagar-print-logo.png?v=20261204g";
   }
   return "";
 };
@@ -1641,6 +1641,146 @@ MedHub.getUnitLabels = function (medOrCategory, maybeName = "") {
     return { singular: "pc", plural: "pcs", packUnit: "pcs/pk", modalUnit: "Pieces/Units" };
   }
   return { singular: "tab", plural: "tabs", packUnit: "tabs/pk", modalUnit: "Tablets/Units" };
+};
+
+MedHub.formatCleanQtyNum = function (num) {
+  const n = Number(num) || 0;
+  if (Math.abs(n) < 1e-6) return "0";
+  const rounded = Math.round(n);
+  if (Math.abs(n - rounded) < 0.005) return String(rounded);
+  return String(Number(n.toFixed(2)));
+};
+
+MedHub.convertUnitsToPacks = function (unitsQty, packStr = "1x10") {
+  const units = Math.max(0, Number(unitsQty) || 0);
+  const pInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+  const unitsPerPack = Math.max(1, Number(pInfo.unitsPerPack) || 1);
+  return Number((units / unitsPerPack).toFixed(4));
+};
+
+MedHub.convertPacksToUnits = function (packsQty, packStr = "1x10") {
+  const packs = Math.max(0, Number(packsQty) || 0);
+  const pInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+  const unitsPerPack = Math.max(1, Number(pInfo.unitsPerPack) || 1);
+  const raw = packs * unitsPerPack;
+  const rounded = Math.round(raw);
+  return Math.abs(raw - rounded) < 0.01 ? rounded : Number(raw.toFixed(2));
+};
+
+MedHub.splitUnitsToPackAndRem = function (totalUnitsRaw, packStr = "1x10") {
+  const pInfo = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+  const unitsPerPack = Math.max(1, Number(pInfo.unitsPerPack) || 1);
+  const rawUnits = Math.max(0, Number(totalUnitsRaw) || 0);
+  const nearInt = Math.round(rawUnits);
+  const totalUnits = Math.abs(rawUnits - nearInt) < 0.01 ? nearInt : Number(rawUnits.toFixed(2));
+
+  if (unitsPerPack <= 1) {
+    const packs = Math.floor(totalUnits + 1e-6);
+    const rem = Number((totalUnits - packs).toFixed(2));
+    return {
+      unitsPerPack: 1,
+      packs,
+      remUnits: rem > 0.005 ? rem : 0,
+      totalUnits,
+      totalPacks: Number(totalUnits.toFixed(4))
+    };
+  }
+
+  let packs = Math.floor((totalUnits + 1e-6) / unitsPerPack);
+  let remUnits = Number((totalUnits - packs * unitsPerPack).toFixed(2));
+  const remInt = Math.round(remUnits);
+  if (Math.abs(remUnits - remInt) < 0.01) remUnits = remInt;
+  if (remUnits >= unitsPerPack) {
+    packs += Math.floor(remUnits / unitsPerPack);
+    remUnits = Number((remUnits % unitsPerPack).toFixed(2));
+  }
+  return {
+    unitsPerPack,
+    packs,
+    remUnits: remUnits > 0.005 ? remUnits : 0,
+    totalUnits,
+    totalPacks: Number((totalUnits / unitsPerPack).toFixed(4))
+  };
+};
+
+// Intelligent tablet-wise quantity formatter:
+// - Below 1 pack: "5 tabs"
+// - Exact packs: "2 pk (20 tabs)" (or "2 pk" compact)
+// - Above 1 pack with remainder: "14 tabs (1 pk + 4 tabs)" (and compactText: "1 pk + 4 tabs")
+// - Single-unit items (1x1 Syrup/Drops): "2 btls"
+MedHub.formatUnitBreakdown = function (unitsRaw, packStr = "1x10", medOrCat = "") {
+  const split = MedHub.splitUnitsToPackAndRem(unitsRaw, packStr);
+  const labels = MedHub.getUnitLabels(medOrCat);
+  const fmt = MedHub.formatCleanQtyNum;
+  const word = (n) => (Math.abs((Number(n) || 0) - 1) < 1e-6 ? labels.singular : labels.plural);
+  const totalStr = `${fmt(split.totalUnits)} ${word(split.totalUnits)}`;
+
+  if (split.unitsPerPack <= 1) {
+    return {
+      ...split,
+      labels,
+      primaryText: totalStr,
+      packBreakdown: totalStr,
+      compactText: totalStr,
+      shortText: totalStr,
+      detailText: totalStr
+    };
+  }
+
+  if (split.totalUnits <= 0) {
+    return {
+      ...split,
+      labels,
+      primaryText: `0 ${labels.plural}`,
+      packBreakdown: "",
+      compactText: `0 ${labels.plural}`,
+      shortText: `0 ${labels.plural}`,
+      detailText: `0 ${labels.plural}`
+    };
+  }
+
+  if (split.packs === 0) {
+    const onlyUnits = `${fmt(split.remUnits)} ${word(split.remUnits)}`;
+    return {
+      ...split,
+      labels,
+      primaryText: onlyUnits,
+      packBreakdown: onlyUnits,
+      compactText: onlyUnits,
+      shortText: onlyUnits,
+      detailText: onlyUnits
+    };
+  }
+
+  if (split.remUnits <= 0) {
+    const pkOnly = `${split.packs} pk`;
+    const pkAndTabs = `${split.packs} pk (${totalStr})`;
+    return {
+      ...split,
+      labels,
+      primaryText: totalStr,
+      packBreakdown: pkOnly,
+      compactText: pkOnly,
+      shortText: pkAndTabs,
+      detailText: `${totalStr} (${pkOnly})`
+    };
+  }
+
+  const pkPlusRem = `${split.packs} pk + ${fmt(split.remUnits)} ${word(split.remUnits)}`;
+  return {
+    ...split,
+    labels,
+    primaryText: totalStr,
+    packBreakdown: pkPlusRem,
+    compactText: pkPlusRem,
+    shortText: `${totalStr} (${pkPlusRem})`,
+    detailText: `${totalStr} (${pkPlusRem})`
+  };
+};
+
+MedHub.formatPackStockSmart = function (totalPacks, packStr = "1x10", medOrCat = "") {
+  const totalUnits = MedHub.convertPacksToUnits(totalPacks, packStr);
+  return MedHub.formatUnitBreakdown(totalUnits, packStr, medOrCat);
 };
 
 MedHub.renderSecurityLockedPanel = function ({
