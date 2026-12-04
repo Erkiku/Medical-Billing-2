@@ -49,6 +49,118 @@ function packNotes(notes, docPhone) {
   return `${clean}${clean ? "\n" : ""}<!--medhub_doc_phone:${phone}-->`;
 }
 
+async function resolveBillItemRefs(ctx, items) {
+  if (!Array.isArray(items) || !items.length) return;
+  for (const item of items) {
+    let medId = ctx.isUuid(item.medicine_id) ? String(item.medicine_id) : null;
+    if (!medId) {
+      const medName = String(item.name || item.medicine_name || "").trim();
+      if (medName) {
+        const mRes = await ctx.sbFetch("medicines", {
+          method: "GET",
+          params: { select: "id", name: `ilike.${medName}`, limit: "1" }
+        });
+        if (Array.isArray(mRes.data) && mRes.data[0]?.id) {
+          medId = mRes.data[0].id;
+        }
+      }
+    }
+    if (medId) item._resolvedMedId = medId;
+
+    if (!ctx.isUuid(item.batch_id) && medId) {
+      const bRes = await ctx.sbFetch("medicine_batches", {
+        method: "GET",
+        params: {
+          select: "id,batch_no,expiry_date,quantity",
+          medicine_id: `eq.${medId}`,
+          order: "expiry_date.asc"
+        }
+      });
+      const batches = Array.isArray(bRes.data) ? bRes.data : [];
+      if (batches.length) {
+        item._medBatchesSnapshot = batches;
+        const normBt = String(item.batch_no || "").trim().toLowerCase();
+        const chosen = batches.find(b => normBt && String(b.batch_no || "").trim().toLowerCase() === normBt && Number(b.quantity) > 0)
+          || batches.find(b => Number(b.quantity) > 0)
+          || batches[0];
+        if (chosen?.id) {
+          item._resolvedBatchId = chosen.id;
+          if (!item.batch_no && chosen.batch_no) item.batch_no = chosen.batch_no;
+        }
+      }
+    }
+  }
+}
+
+async function patchBatchQty(ctx, batchId, nextRawQty) {
+  const safeRaw = Math.max(0, Number(Number(nextRawQty).toFixed(4)));
+  const r = await ctx.sbFetch("medicine_batches", {
+    method: "PATCH",
+    params: { id: `eq.${batchId}` },
+    body: { quantity: safeRaw }
+  });
+  if (r.error && !Number.isInteger(safeRaw)) {
+    await ctx.sbFetch("medicine_batches", {
+      method: "PATCH",
+      params: { id: `eq.${batchId}` },
+      body: { quantity: Math.max(0, Math.round(safeRaw)) }
+    });
+  }
+}
+
+async function deductBatchFefo(ctx, batchId, info) {
+  const qtySum = info.qtySum;
+  if (!batchId || qtySum <= 0) return;
+  if (Number.isInteger(qtySum) && !info.batches) {
+    const rpcRes = await ctx.sbFetch("decrement_batch_qty", {
+      method: "POST",
+      isRpc: true,
+      body: { b_id: batchId, qty: qtySum }
+    });
+    if (!rpcRes.error) return;
+  }
+
+  let batches = Array.isArray(info.batches) ? info.batches : null;
+  if (!batches) {
+    const curRes = await ctx.sbFetch("medicine_batches", {
+      method: "GET",
+      params: { select: "id,quantity,expiry_date", id: `eq.${batchId}`, limit: "1" }
+    });
+    const curRow = Array.isArray(curRes.data) && curRes.data[0];
+    if (!curRow) return;
+    const curQty = Number(curRow.quantity) || 0;
+    if (curQty >= qtySum || !info.medId) {
+      await patchBatchQty(ctx, batchId, curQty - qtySum);
+      return;
+    }
+    const allRes = await ctx.sbFetch("medicine_batches", {
+      method: "GET",
+      params: {
+        select: "id,quantity,expiry_date",
+        medicine_id: `eq.${info.medId}`,
+        quantity: "gt.0",
+        order: "expiry_date.asc"
+      }
+    });
+    const extra = Array.isArray(allRes.data) ? allRes.data.filter(x => String(x.id) !== String(batchId)) : [];
+    batches = [curRow, ...extra];
+  } else {
+    const primary = batches.find(x => String(x.id) === String(batchId));
+    if (primary) batches = [primary, ...batches.filter(x => String(x.id) !== String(batchId))];
+  }
+
+  let remaining = qtySum;
+  for (const b of batches) {
+    if (remaining <= 0) break;
+    const curQty = Number(b.quantity) || 0;
+    if (curQty <= 0 && String(b.id) !== String(batchId)) continue;
+    const take = Math.min(curQty, remaining);
+    b.quantity = Math.max(0, curQty - take);
+    remaining = Number((remaining - take).toFixed(4));
+    await patchBatchQty(ctx, b.id, b.quantity);
+  }
+}
+
 module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, async (ctx, req, res) => {
   const b = ctx.body || {};
   const billData = b.bill || b;
@@ -131,14 +243,17 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
       return;
     }
 
+    await resolveBillItemRefs(ctx, items);
+
     const baseItems = [];
     const extItems = [];
     const batchDelta = new Map();
 
     for (const item of items) {
-      const medId = ctx.isUuid(item.medicine_id) ? item.medicine_id : null;
-      const batchId = ctx.isUuid(item.batch_id) ? item.batch_id : null;
+      const medId = ctx.isUuid(item._resolvedMedId || item.medicine_id) ? (item._resolvedMedId || item.medicine_id) : null;
+      const batchId = ctx.isUuid(item._resolvedBatchId || item.batch_id) ? (item._resolvedBatchId || item.batch_id) : null;
       const qty = Math.max(1, Number(item.quantity) || 1);
+      const qtyUsed = Math.max(0, (Number(item.quantity) || 0) + Math.max(0, Number(item.free_qty) || 0));
       const baseItem = {
         bill_id: billRow.id,
         medicine_id: medId,
@@ -159,8 +274,17 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
         drug_schedule: item.drug_schedule || "General (OTC / Non-Rx)",
         salt_composition: item.salt_composition || null
       });
-      if (batchId) {
-        batchDelta.set(batchId, (batchDelta.get(batchId) || 0) + qty);
+      if (batchId && qtyUsed > 0) {
+        const prev = batchDelta.get(batchId);
+        if (prev) {
+          prev.qtySum += qtyUsed;
+        } else {
+          batchDelta.set(batchId, {
+            qtySum: qtyUsed,
+            medId,
+            batches: item._medBatchesSnapshot || null
+          });
+        }
       }
     }
 
@@ -173,27 +297,9 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
       }
     })();
 
-    const batchPromises = Array.from(batchDelta.entries()).map(async ([batchId, qtySum]) => {
-      const rpcRes = await ctx.sbFetch("decrement_batch_qty", {
-        method: "POST",
-        isRpc: true,
-        body: { b_id: batchId, qty: qtySum }
-      });
-      if (rpcRes.error) {
-        const curRes = await ctx.sbFetch("medicine_batches", {
-          method: "GET",
-          params: { select: "quantity", id: `eq.${batchId}`, limit: "1" }
-        });
-        const curRow = Array.isArray(curRes.data) && curRes.data[0];
-        if (curRow) {
-          await ctx.sbFetch("medicine_batches", {
-            method: "PATCH",
-            params: { id: `eq.${batchId}` },
-            body: { quantity: Math.max(0, (Number(curRow.quantity) || 0) - qtySum) }
-          });
-        }
-      }
-    });
+    const batchPromises = Array.from(batchDelta.entries()).map(([batchId, info]) =>
+      deductBatchFefo(ctx, batchId, info)
+    );
 
     const payPromise = Number(billData.paid_amount) > 0
       ? ctx.sbFetch("payments", {
@@ -247,12 +353,14 @@ module.exports = withSectionMiddleware("billing", { methods: ["POST", "PUT"] }, 
     });
   }
 
+  await resolveBillItemRefs(ctx, items);
   const rowsToInsert = [];
   items.forEach(it => {
-    const medId = ctx.isUuid(it.medicine_id) ? it.medicine_id : null;
-    const batchId = ctx.isUuid(it.batch_id) ? it.batch_id : null;
+    const medId = ctx.isUuid(it._resolvedMedId || it.medicine_id) ? (it._resolvedMedId || it.medicine_id) : null;
+    const batchId = ctx.isUuid(it._resolvedBatchId || it.batch_id) ? (it._resolvedBatchId || it.batch_id) : null;
     const qty = Math.max(1, Number(it.quantity) || 1);
-    if (batchId) netBatchDelta.set(batchId, (netBatchDelta.get(batchId) || 0) - qty);
+    const qtyUsed = Math.max(0, (Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0));
+    if (batchId && qtyUsed > 0) netBatchDelta.set(batchId, (netBatchDelta.get(batchId) || 0) - qtyUsed);
     if (medId && batchId) {
       rowsToInsert.push({
         bill_id: billId,

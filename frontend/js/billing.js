@@ -774,9 +774,27 @@ MedHub.billing = {
       });
     };
 
+    const pickCachedBatchForMed = (med, preferredBatchNo = "") => {
+      if (!med) return null;
+      if (med.chosenBatch?.id) return med.chosenBatch;
+      const cacheEntry = MedHub.api?._memCache?.get?.(`batches:${med.id}`);
+      const list = Array.isArray(cacheEntry?.data) && cacheEntry.data.length
+        ? cacheEntry.data
+        : (MedHub.api?._getLocalBatches ? MedHub.api._getLocalBatches().filter(b => String(b.medicine_id) === String(med.id) && Number(b.quantity) > 0) : []);
+      if (!list.length) return null;
+      const normBt = String(preferredBatchNo || "").trim().toLowerCase();
+      return list.find(b => normBt && String(b.batch_no || "").trim().toLowerCase() === normBt && Number(b.quantity) > 0)
+        || list.find(b => Number(b.quantity) > 0)
+        || list[0];
+    };
+
     // Populate Marg Item Row from selected medicine (with per-tablet MRP & live inspector)
     const selectMargProduct = async (med) => {
       if (!med) return;
+      if (!med.chosenBatch) {
+        const cachedB = pickCachedBatchForMed(med);
+        if (cachedB) med.chosenBatch = cachedB;
+      }
       currentSelectedMed = med;
       self.inspectedItem = med;
       if (prodInput) prodInput.value = med.name;
@@ -943,7 +961,11 @@ MedHub.billing = {
         : null;
       const resolvedMed = currentSelectedMed || medMatch;
       const medId = resolvedMed ? resolvedMed.id : ("m-" + Date.now());
-      const batchId = resolvedMed?.chosenBatch?.id || null;
+      const resolvedBatch = resolvedMed?.chosenBatch?.id
+        ? resolvedMed.chosenBatch
+        : pickCachedBatchForMed(resolvedMed, batchInput?.value?.trim());
+      if (resolvedMed && resolvedBatch && !resolvedMed.chosenBatch) resolvedMed.chosenBatch = resolvedBatch;
+      const batchId = resolvedBatch?.id || null;
       const maxStock = resolvedMed?.available_qty || 999;
       const sch = resolvedMed?.drug_schedule || "General";
       const comp = resolvedMed?.salt_composition || "";

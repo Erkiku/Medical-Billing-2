@@ -69,16 +69,37 @@ let mockPurchases = [
 MedHub.api = {
   _memCache: new Map(),
   _inflightCache: new Map(),
+  _cacheVersion: new Map(),
   _noStoreScopeSet: new Set(),
   _customerByMobileCache: new Map(),
   _schemaFlags: {},
   _lastClientRef: MedHub.supabaseClient || null,
+
+  _getCacheVer(key) {
+    return this._cacheVersion.get(key) || 0;
+  },
+
+  _bumpCacheVer(...prefixes) {
+    const keys = new Set([
+      ...Array.from(this._memCache.keys()),
+      ...Array.from(this._cacheVersion.keys())
+    ]);
+    for (const prefix of prefixes) {
+      this._cacheVersion.set(prefix, (this._cacheVersion.get(prefix) || 0) + 1);
+      for (const k of keys) {
+        if (k.startsWith(prefix)) {
+          this._cacheVersion.set(k, (this._cacheVersion.get(k) || 0) + 1);
+        }
+      }
+    }
+  },
 
   _ensureCacheContext() {
     if (this._lastClientRef !== MedHub.supabaseClient) {
       this._lastClientRef = MedHub.supabaseClient;
       this._memCache.clear();
       this._inflightCache.clear();
+      this._cacheVersion.clear();
       this._noStoreScopeSet.clear();
       this._customerByMobileCache.clear();
       this._schemaFlags = {};
@@ -108,6 +129,7 @@ MedHub.api = {
     this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const key = `medicines:${storeId || "default"}`;
+    this._bumpCacheVer(key);
     this._memCache.set(key, { ts: Date.now(), data: list });
     if (MedHub.state) MedHub.state.medicines = list;
   },
@@ -117,6 +139,7 @@ MedHub.api = {
     this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const key = `bills:${storeId || "default"}`;
+    this._bumpCacheVer(key);
     this._memCache.set(key, { ts: Date.now(), data: list });
   },
 
@@ -125,6 +148,7 @@ MedHub.api = {
     this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const key = `purchases:${storeId || "default"}`;
+    this._bumpCacheVer(key);
     this._memCache.set(key, { ts: Date.now(), data: list });
   },
 
@@ -241,9 +265,11 @@ MedHub.api = {
   invalidateCache(...prefixes) {
     this._ensureCacheContext();
     if (!prefixes.length) {
+      for (const k of this._memCache.keys()) this._bumpCacheVer(k);
       this._memCache.clear();
       this._inflightCache.clear();
     } else {
+      this._bumpCacheVer(...prefixes);
       for (const k of Array.from(this._memCache.keys())) {
         if (prefixes.some(p => k.startsWith(p))) this._memCache.delete(k);
       }
@@ -268,10 +294,13 @@ MedHub.api = {
       // Stale-While-Revalidate: return warm snapshot in 0ms and refresh quietly in background
       if (swrMs > ttlMs && age < swrMs) {
         if (!this._inflightCache.has(cacheKey)) {
+          const startVer = this._getCacheVer(cacheKey);
           const bg = Promise.resolve().then(async () => {
             try {
               const fresh = await loaderFn();
-              this._memCache.set(cacheKey, { ts: Date.now(), data: fresh });
+              if (this._getCacheVer(cacheKey) === startVer) {
+                this._memCache.set(cacheKey, { ts: Date.now(), data: fresh });
+              }
               return fresh;
             } catch (e) {
               return cached.data;
@@ -287,10 +316,13 @@ MedHub.api = {
     if (this._inflightCache.has(cacheKey)) {
       return await this._inflightCache.get(cacheKey);
     }
+    const startVer = this._getCacheVer(cacheKey);
     const p = (async () => {
       try {
         const data = await loaderFn();
-        this._memCache.set(cacheKey, { ts: Date.now(), data });
+        if (this._getCacheVer(cacheKey) === startVer) {
+          this._memCache.set(cacheKey, { ts: Date.now(), data });
+        }
         return data;
       } finally {
         this._inflightCache.delete(cacheKey);
@@ -2673,9 +2705,14 @@ MedHub.api = {
 
       if (Array.isArray(list)) {
         this._saveLocalMedicines(list);
+        if (MedHub.state) MedHub.state.medicines = list;
         return list;
       }
-      return this._getLocalMedicines();
+      const localFallback = this._getLocalMedicines();
+      if (MedHub.state && (!MedHub.state.medicines || !MedHub.state.medicines.length)) {
+        MedHub.state.medicines = localFallback;
+      }
+      return localFallback;
     });
   },
 
@@ -2754,22 +2791,30 @@ MedHub.api = {
 
   async getBatches(medicineId) {
     return await this._cachedFetch(`batches:${medicineId}`, 60000, async () => {
-      if (MedHub.supabaseClient) {
+      const mwRes = await this._callMiddleware("inventory", "GET", { query: { medicine_id: medicineId } });
+      if (mwRes && Array.isArray(mwRes.batches) && mwRes.batches.length) {
+        const active = mwRes.batches.filter(b => Number(b.quantity) > 0);
+        if (active.length) return active;
+      }
+      if (MedHub.supabaseClient && this._isUuid(String(medicineId))) {
         try {
           const { data, error } = await MedHub.supabaseClient
             .from("medicine_batches")
             .select("*")
             .eq("medicine_id", medicineId)
             .gt("quantity", 0)
-            .gte("expiry_date", new Date().toISOString().slice(0, 10))
             .order("expiry_date", { ascending: true });
-          if (!error && data && data.length) return data;
+          if (!error && data && data.length) {
+            const today = new Date().toISOString().slice(0, 10);
+            const nonExpired = data.filter(b => !b.expiry_date || String(b.expiry_date).slice(0, 10) >= today);
+            return nonExpired.length ? nonExpired : data;
+          }
         } catch (e) {
           MedHub.safeWarn && MedHub.safeWarn("Batches query err:");
         }
       }
       const localBatches = this._getLocalBatches();
-      return localBatches.filter(b => String(b.medicine_id) === String(medicineId) && b.quantity > 0);
+      return localBatches.filter(b => String(b.medicine_id) === String(medicineId) && Number(b.quantity) > 0);
     });
   },
 
@@ -3454,6 +3499,213 @@ MedHub.api = {
     return null;
   },
 
+  _adjustLocalStock(itemsList, sign = -1) {
+    if (!Array.isArray(itemsList) || !itemsList.length) return;
+    this._ensureCacheContext();
+    const storeId = this.getActiveStoreId();
+    const cacheKey = `medicines:${storeId || "default"}`;
+    const cachedMeds = this._memCache.get(cacheKey)?.data;
+    const storedMeds = this._getLocalMedicines();
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    const countMatches = (arr) => {
+      if (!Array.isArray(arr) || !arr.length) return 0;
+      let hits = 0;
+      for (const it of itemsList) {
+        if (!it) continue;
+        const mId = it._resolvedMedId || it.medicine_id;
+        const iName = norm(it.medicine_name || it.name);
+        if (arr.some(m => (mId && String(m.id) === String(mId)) || (iName && norm(m.name) === iName))) hits++;
+      }
+      return hits;
+    };
+    const storedHits = countMatches(storedMeds);
+    const cachedHits = countMatches(cachedMeds);
+    const stateHits = countMatches(MedHub.state?.medicines);
+    const baseMeds = cachedHits > storedHits
+      ? cachedMeds
+      : (stateHits > storedHits ? MedHub.state.medicines : storedMeds);
+    const localMeds = Array.isArray(baseMeds) ? baseMeds.map(m => ({ ...m })) : [];
+    const localBatches = this._getLocalBatches().map(b => ({ ...b }));
+
+    for (const it of itemsList) {
+      if (!it) continue;
+      const qtyUsed = Math.max(0, (Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0));
+      if (qtyUsed <= 0) continue;
+
+      const medId = it._resolvedMedId || it.medicine_id;
+      const itName = norm(it.medicine_name || it.name);
+      const med = localMeds.find(m => medId && String(m.id) === String(medId))
+        || (itName ? localMeds.find(m => norm(m.name) === itName) : null);
+
+      if (med) {
+        med.available_qty = Math.max(0, Number(((Number(med.available_qty) || 0) + sign * qtyUsed).toFixed(4)));
+        med.status = MedHub.computeStockStatus
+          ? MedHub.computeStockStatus(med.available_qty)
+          : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
+      }
+
+      const targetMedId = med ? med.id : medId;
+      const batchId = it._resolvedBatchId || it.batch_id;
+      const batchNo = norm(it.batch_no);
+      const exactBatch = localBatches.find(b => batchId && String(b.id) === String(batchId))
+        || localBatches.find(b => targetMedId && String(b.medicine_id) === String(targetMedId) && batchNo && norm(b.batch_no) === batchNo);
+
+      if (sign < 0) {
+        let rem = qtyUsed;
+        if (exactBatch) {
+          const curQ = Number(exactBatch.quantity) || 0;
+          const take = Math.min(curQ, rem);
+          exactBatch.quantity = Math.max(0, Number((curQ - take).toFixed(4)));
+          rem = Number((rem - take).toFixed(4));
+        }
+        if (rem > 0 && targetMedId) {
+          const fefo = localBatches
+            .filter(b => b !== exactBatch && String(b.medicine_id) === String(targetMedId) && Number(b.quantity) > 0)
+            .sort((a, b) => String(a.expiry_date || "9999").localeCompare(String(b.expiry_date || "9999")));
+          for (const fb of fefo) {
+            if (rem <= 0) break;
+            const curQ = Number(fb.quantity) || 0;
+            const take = Math.min(curQ, rem);
+            fb.quantity = Math.max(0, Number((curQ - take).toFixed(4)));
+            rem = Number((rem - take).toFixed(4));
+          }
+        }
+      } else {
+        const restoreTarget = exactBatch
+          || (targetMedId ? localBatches.find(b => String(b.medicine_id) === String(targetMedId)) : null);
+        if (restoreTarget) {
+          restoreTarget.quantity = Number(((Number(restoreTarget.quantity) || 0) + qtyUsed).toFixed(4));
+        }
+      }
+
+      if (targetMedId) this._memCache.delete(`batches:${targetMedId}`);
+      if (it.medicine_id && String(it.medicine_id) !== String(targetMedId)) {
+        this._memCache.delete(`batches:${it.medicine_id}`);
+      }
+    }
+
+    this._saveLocalMedicines(localMeds);
+    this._saveLocalBatches(localBatches);
+    this._syncMedicinesMemCache(localMeds);
+  },
+
+  async _patchBatchQtyInSupabase(batchId, nextRawQty) {
+    if (!MedHub.supabaseClient || !batchId) return;
+    const safeRaw = Math.max(0, Number(Number(nextRawQty).toFixed(4)));
+    const nextQty = (this._schemaFlags.batchIntQty && !Number.isInteger(safeRaw))
+      ? Math.max(0, Math.round(safeRaw))
+      : safeRaw;
+    const { error } = await MedHub.supabaseClient
+      .from("medicine_batches")
+      .update({ quantity: nextQty })
+      .eq("id", batchId);
+    if (error && !Number.isInteger(nextQty)) {
+      this._schemaFlags.batchIntQty = true;
+      await MedHub.supabaseClient
+        .from("medicine_batches")
+        .update({ quantity: Math.max(0, Math.round(safeRaw)) })
+        .eq("id", batchId);
+    }
+  },
+
+  async _resolveBillItemRefsInSupabase(itemsList) {
+    if (!MedHub.supabaseClient || !Array.isArray(itemsList) || !itemsList.length) return;
+    for (const item of itemsList) {
+      let medId = this._isUuid(item.medicine_id) ? String(item.medicine_id) : null;
+      if (!medId) {
+        const medName = String(item.name || item.medicine_name || "").trim();
+        if (medName) {
+          try {
+            const { data: mRows } = await MedHub.supabaseClient
+              .from("medicines")
+              .select("id")
+              .ilike("name", medName)
+              .limit(1);
+            if (Array.isArray(mRows) && mRows[0]?.id) {
+              medId = mRows[0].id;
+            }
+          } catch (e) {}
+        }
+      }
+      if (medId) item._resolvedMedId = medId;
+
+      if (!this._isUuid(item.batch_id) && medId) {
+        try {
+          const { data: batches } = await MedHub.supabaseClient
+            .from("medicine_batches")
+            .select("id, batch_no, expiry_date, quantity")
+            .eq("medicine_id", medId)
+            .order("expiry_date", { ascending: true });
+          if (Array.isArray(batches) && batches.length) {
+            item._medBatchesSnapshot = batches;
+            const normBt = String(item.batch_no || "").trim().toLowerCase();
+            const chosen = batches.find(b => normBt && String(b.batch_no || "").trim().toLowerCase() === normBt && Number(b.quantity) > 0)
+              || batches.find(b => Number(b.quantity) > 0)
+              || batches[0];
+            if (chosen?.id) {
+              item._resolvedBatchId = chosen.id;
+              if (!item.batch_no && chosen.batch_no) item.batch_no = chosen.batch_no;
+            }
+          }
+        } catch (e) {}
+      }
+    }
+  },
+
+  async _deductBatchInSupabase(batchId, qtySum, medId = null, preloadedBatches = null) {
+    if (!MedHub.supabaseClient || !batchId || qtySum <= 0) return;
+    const canTryRpc = this._schemaFlags.hasDecrementBatchRpc !== false && Number.isInteger(qtySum) && !preloadedBatches;
+    if (canTryRpc) {
+      const { error: rpcErr } = await MedHub.supabaseClient.rpc("decrement_batch_qty", {
+        b_id: batchId,
+        qty: qtySum
+      });
+      if (!rpcErr) {
+        this._schemaFlags.hasDecrementBatchRpc = true;
+        return;
+      }
+      if (this._isSchemaError(rpcErr)) {
+        this._schemaFlags.hasDecrementBatchRpc = false;
+      }
+    }
+
+    let batches = Array.isArray(preloadedBatches) ? preloadedBatches : null;
+    if (!batches) {
+      const { data: curB } = await MedHub.supabaseClient
+        .from("medicine_batches")
+        .select("id, quantity, expiry_date")
+        .eq("id", batchId)
+        .maybeSingle();
+      if (!curB) return;
+      const curQty = Number(curB.quantity) || 0;
+      if (curQty >= qtySum || !medId) {
+        await this._patchBatchQtyInSupabase(batchId, curQty - qtySum);
+        return;
+      }
+      const { data: allB } = await MedHub.supabaseClient
+        .from("medicine_batches")
+        .select("id, quantity, expiry_date")
+        .eq("medicine_id", medId)
+        .gt("quantity", 0)
+        .order("expiry_date", { ascending: true });
+      batches = Array.isArray(allB) && allB.length ? [curB, ...allB.filter(x => String(x.id) !== String(batchId))] : [curB];
+    } else {
+      const primary = batches.find(x => String(x.id) === String(batchId));
+      if (primary) batches = [primary, ...batches.filter(x => String(x.id) !== String(batchId))];
+    }
+
+    let remaining = qtySum;
+    for (const b of batches) {
+      if (remaining <= 0) break;
+      const curQty = Number(b.quantity) || 0;
+      if (curQty <= 0 && String(b.id) !== String(batchId)) continue;
+      const take = Math.min(curQty, remaining);
+      b.quantity = Math.max(0, curQty - take);
+      remaining = Number((remaining - take).toFixed(4));
+      await this._patchBatchQtyInSupabase(b.id, b.quantity);
+    }
+  },
+
   async createBill(billData) {
     this._ensureCacheContext();
     let savedBill = null;
@@ -3461,31 +3713,14 @@ MedHub.api = {
     const payMode = (billData.payment_mode || "CASH").toUpperCase();
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const storeId = this.getActiveStoreId();
-    const itemsList = Array.isArray(billData.items) ? billData.items : [];
+    const itemsList = Array.isArray(billData.items) ? billData.items.map(it => ({ ...it })) : [];
 
     // Try dedicated /api/billing middleware first when server middleware is available
     const mwBillRes = await this._callMiddleware("billing", "POST", { body: { bill: billData } });
     if (mwBillRes && mwBillRes.bill && mwBillRes.bill.id) {
       savedBill = this._unpackBillMeta(mwBillRes.bill);
       savedBill.items = itemsList;
-      const localMeds = this._getLocalMedicines();
-      const localBatches = this._getLocalBatches();
-      itemsList.forEach(it => {
-        const qtyUsed = Number(it.quantity) || 0;
-        const med = localMeds.find(m => String(m.id) === String(it.medicine_id));
-        if (med) {
-          med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - qtyUsed);
-          med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
-        }
-        const b = localBatches.find(bat => String(bat.id) === String(it.batch_id));
-        if (b) {
-          b.quantity = Math.max(0, (Number(b.quantity) || 0) - qtyUsed);
-        }
-        if (it.medicine_id) this._memCache.delete(`batches:${it.medicine_id}`);
-      });
-      this._saveLocalMedicines(localMeds);
-      this._saveLocalBatches(localBatches);
-      this._syncMedicinesMemCache(localMeds);
+      this._adjustLocalStock(itemsList, -1);
 
       const localList = this._getLocalBills();
       localList.unshift(savedBill);
@@ -3576,14 +3811,17 @@ MedHub.api = {
             notes: billData.notes || ""
           };
 
+          await this._resolveBillItemRefsInSupabase(itemsList);
+
           const baseItems = [];
           const extItems = [];
           const batchDeductMap = new Map();
 
           for (const item of itemsList) {
-            const medIdValid = this._isUuid(item.medicine_id) ? item.medicine_id : null;
-            const batchIdValid = this._isUuid(item.batch_id) ? item.batch_id : null;
+            const medIdValid = this._isUuid(item._resolvedMedId || item.medicine_id) ? (item._resolvedMedId || item.medicine_id) : null;
+            const batchIdValid = this._isUuid(item._resolvedBatchId || item.batch_id) ? (item._resolvedBatchId || item.batch_id) : null;
             const qty = Math.max(1, Number(item.quantity) || 1);
+            const qtyUsed = Math.max(0, (Number(item.quantity) || 0) + Math.max(0, Number(item.free_qty) || 0));
             const expPg = this._normalizeDateForPg(item.expiry_date);
 
             const baseItem = {
@@ -3608,8 +3846,17 @@ MedHub.api = {
             baseItems.push(baseItem);
             extItems.push(extItem);
 
-            if (batchIdValid) {
-              batchDeductMap.set(batchIdValid, (batchDeductMap.get(batchIdValid) || 0) + qty);
+            if (batchIdValid && qtyUsed > 0) {
+              const prev = batchDeductMap.get(batchIdValid);
+              if (prev) {
+                prev.qtySum += qtyUsed;
+              } else {
+                batchDeductMap.set(batchIdValid, {
+                  qtySum: qtyUsed,
+                  medId: medIdValid,
+                  batches: item._medBatchesSnapshot || null
+                });
+              }
             }
           }
 
@@ -3632,32 +3879,9 @@ MedHub.api = {
             }
           })();
 
-          const batchPromises = Array.from(batchDeductMap.entries()).map(async ([batchIdValid, qtySum]) => {
-            if (this._schemaFlags.hasDecrementBatchRpc !== false) {
-              const { error: rpcErr } = await MedHub.supabaseClient.rpc("decrement_batch_qty", {
-                b_id: batchIdValid,
-                qty: qtySum
-              });
-              if (!rpcErr) {
-                this._schemaFlags.hasDecrementBatchRpc = true;
-                return;
-              }
-              if (this._isSchemaError(rpcErr)) {
-                this._schemaFlags.hasDecrementBatchRpc = false;
-              }
-            }
-            const { data: curB } = await MedHub.supabaseClient
-              .from("medicine_batches")
-              .select("quantity")
-              .eq("id", batchIdValid)
-              .maybeSingle();
-            if (curB) {
-              await MedHub.supabaseClient
-                .from("medicine_batches")
-                .update({ quantity: Math.max(0, (Number(curB.quantity) || 0) - qtySum) })
-                .eq("id", batchIdValid);
-            }
-          });
+          const batchPromises = Array.from(batchDeductMap.entries()).map(([batchIdValid, info]) =>
+            this._deductBatchInSupabase(batchIdValid, info.qtySum, info.medId, info.batches)
+          );
 
           const paymentPromise = Number(billData.paid_amount) > 0
             ? MedHub.supabaseClient.from("payments").insert({
@@ -3678,26 +3902,7 @@ MedHub.api = {
 
           savedBill.items = itemsList;
           // Immediately update local & in-memory medicines/batches/bills so next UI view is instant
-          const localMeds = this._getLocalMedicines();
-          const localBatches = this._getLocalBatches();
-          itemsList.forEach(it => {
-            const qtyUsed = Number(it.quantity) || 0;
-            const med = localMeds.find(m => String(m.id) === String(it.medicine_id));
-            if (med) {
-              med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - qtyUsed);
-              med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
-            }
-            const b = localBatches.find(bat => String(bat.id) === String(it.batch_id));
-            if (b) {
-              b.quantity = Math.max(0, (Number(b.quantity) || 0) - qtyUsed);
-            }
-            if (it.medicine_id) {
-              this._memCache.delete(`batches:${it.medicine_id}`);
-            }
-          });
-          this._saveLocalMedicines(localMeds);
-          this._saveLocalBatches(localBatches);
-          this._syncMedicinesMemCache(localMeds);
+          this._adjustLocalStock(itemsList, -1);
 
           const localList = this._getLocalBills();
           localList.unshift(savedBill);
@@ -3737,23 +3942,7 @@ MedHub.api = {
       items: itemsList
     };
 
-    const localMeds = this._getLocalMedicines();
-    const localBatches = this._getLocalBatches();
-    itemsList.forEach(it => {
-      const med = localMeds.find(m => String(m.id) === String(it.medicine_id));
-      if (med) {
-        med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - Number(it.quantity));
-        med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
-      }
-      const b = localBatches.find(bat => String(bat.id) === String(it.batch_id));
-      if (b) {
-        b.quantity = Math.max(0, (Number(b.quantity) || 0) - Number(it.quantity));
-      }
-      if (it.medicine_id) this._memCache.delete(`batches:${it.medicine_id}`);
-    });
-    this._saveLocalMedicines(localMeds);
-    this._saveLocalBatches(localBatches);
-    this._syncMedicinesMemCache(localMeds);
+    this._adjustLocalStock(itemsList, -1);
 
     localList.unshift(savedBill);
     this._saveLocalBills(localList);
@@ -3869,13 +4058,15 @@ MedHub.api = {
               }
             });
           }
+          await this._resolveBillItemRefsInSupabase(items);
           const rowsToInsert = [];
           items.forEach(it => {
-            const medIdValid = this._isUuid(it.medicine_id) ? it.medicine_id : null;
-            const batchIdValid = this._isUuid(it.batch_id) ? it.batch_id : null;
+            const medIdValid = this._isUuid(it._resolvedMedId || it.medicine_id) ? (it._resolvedMedId || it.medicine_id) : null;
+            const batchIdValid = this._isUuid(it._resolvedBatchId || it.batch_id) ? (it._resolvedBatchId || it.batch_id) : null;
             const qty = Math.max(1, Number(it.quantity) || 1);
-            if (batchIdValid) {
-              netBatchDelta.set(batchIdValid, (netBatchDelta.get(batchIdValid) || 0) - qty);
+            const qtyUsed = Math.max(0, (Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0));
+            if (batchIdValid && qtyUsed > 0) {
+              netBatchDelta.set(batchIdValid, (netBatchDelta.get(batchIdValid) || 0) - qtyUsed);
             }
             if (medIdValid && batchIdValid) {
               rowsToInsert.push({
@@ -4022,28 +4213,8 @@ MedHub.api = {
     const oldBill = idx >= 0 ? localList[idx] : null;
 
     if (oldBill) {
-      const localMeds = this._getLocalMedicines();
-      const localBatches = this._getLocalBatches();
-      (oldBill.items || []).forEach(oi => {
-        const med = localMeds.find(m => String(m.id) === String(oi.medicine_id));
-        if (med) med.available_qty = (Number(med.available_qty) || 0) + (Number(oi.quantity) || 0);
-        const bat = localBatches.find(b => String(b.id) === String(oi.batch_id));
-        if (bat) bat.quantity = (Number(bat.quantity) || 0) + (Number(oi.quantity) || 0);
-        if (oi.medicine_id) this._memCache.delete(`batches:${oi.medicine_id}`);
-      });
-      items.forEach(ni => {
-        const med = localMeds.find(m => String(m.id) === String(ni.medicine_id));
-        if (med) {
-          med.available_qty = Math.max(0, (Number(med.available_qty) || 0) - (Number(ni.quantity) || 0));
-          med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
-        }
-        const bat = localBatches.find(b => String(b.id) === String(ni.batch_id));
-        if (bat) bat.quantity = Math.max(0, (Number(bat.quantity) || 0) - (Number(ni.quantity) || 0));
-        if (ni.medicine_id) this._memCache.delete(`batches:${ni.medicine_id}`);
-      });
-      this._saveLocalMedicines(localMeds);
-      this._saveLocalBatches(localBatches);
-      this._syncMedicinesMemCache(localMeds);
+      this._adjustLocalStock(oldBill.items || oldBill.bill_items || [], +1);
+      this._adjustLocalStock(items, -1);
     }
 
     const mergedLocal = updatedCloudBill || {
@@ -4127,22 +4298,8 @@ MedHub.api = {
 
     const localList = this._getLocalBills();
     const targetBill = localList.find(b => String(b.id) === String(billIdOrNo) || String(b.bill_no) === String(billIdOrNo));
-    if (targetBill && !deletedCloud) {
-      const localMeds = this._getLocalMedicines();
-      const localBatches = this._getLocalBatches();
-      (targetBill.items || targetBill.bill_items || []).forEach(oi => {
-        const med = localMeds.find(m => String(m.id) === String(oi.medicine_id));
-        if (med) {
-          med.available_qty = Number(((Number(med.available_qty) || 0) + (Number(oi.quantity) || 0)).toFixed(4));
-          med.status = MedHub.computeStockStatus ? MedHub.computeStockStatus(med.available_qty) : (med.available_qty <= 0 ? "out" : (med.available_qty <= 1 ? "low" : "in"));
-        }
-        const bat = localBatches.find(b => String(b.id) === String(oi.batch_id));
-        if (bat) {
-          bat.quantity = Number(((Number(bat.quantity) || 0) + (Number(oi.quantity) || 0)).toFixed(4));
-        }
-      });
-      this._saveLocalMedicines(localMeds);
-      this._saveLocalBatches(localBatches);
+    if (targetBill) {
+      this._adjustLocalStock(targetBill.items || targetBill.bill_items || [], +1);
     }
 
     const filtered = localList.filter(b => String(b.id) !== String(billIdOrNo) && String(b.bill_no) !== String(billIdOrNo));
