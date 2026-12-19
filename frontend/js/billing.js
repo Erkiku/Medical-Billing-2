@@ -511,6 +511,7 @@ MedHub.billing = {
 
   bindEvents(container) {
     const self = this;
+    const bindToken = (this._bindToken = (this._bindToken || 0) + 1);
 
     // Customer / Doctor input state bindings
     const custName = container.querySelector("#cust-name");
@@ -1234,15 +1235,20 @@ MedHub.billing = {
 
     addBtn?.addEventListener("click", commitMargItem);
 
-    // Close dropdown on outside click
-    document.addEventListener("click", (e) => {
+    // Close dropdown on outside click (deduplicated across re-renders)
+    if (this._docClickHandler) document.removeEventListener?.("click", this._docClickHandler);
+    this._docClickHandler = (e) => {
+      if (self._bindToken !== bindToken) return;
       if (!container.contains(e.target)) {
         if (prodDropdown) prodDropdown.style.display = "none";
       }
-    });
+    };
+    document.addEventListener("click", this._docClickHandler);
 
-    // Cart inline edits (Qty / Free / Dis %)
-    container.addEventListener("input", (e) => {
+    // Cart inline edits (Qty / Free / Dis %) (deduplicated across re-renders)
+    if (this._containerInputHandler) container.removeEventListener?.("input", this._containerInputHandler);
+    this._containerInputHandler = (e) => {
+      if (self._bindToken !== bindToken) return;
       const target = e.target;
       if (
         target.classList.contains("cart-qty-input") ||
@@ -1299,10 +1305,13 @@ MedHub.billing = {
         if (inspectorEl) inspectorEl.innerHTML = self.renderItemInspector(it);
         self.updateTotals();
       }
-    });
+    };
+    container.addEventListener("input", this._containerInputHandler);
 
-    // Enter shifting inside Cart table inputs -> next cell or back to Product
-    container.addEventListener("keydown", (e) => {
+    // Enter shifting inside Cart table inputs -> next cell or back to Product (deduplicated across re-renders)
+    if (this._containerKeydownHandler) container.removeEventListener?.("keydown", this._containerKeydownHandler);
+    this._containerKeydownHandler = (e) => {
+      if (self._bindToken !== bindToken) return;
       if (e.key !== "Enter") return;
       const target = e.target;
       if (
@@ -1324,13 +1333,19 @@ MedHub.billing = {
           focusAndSelect(prodInput);
         }
       }
-    });
+    };
+    container.addEventListener("keydown", this._containerKeydownHandler);
 
-    // Row click updates inspector
-    container.addEventListener("click", (e) => {
+    // Row click updates inspector & single-item delete (deduplicated across re-renders)
+    if (this._containerClickHandler) container.removeEventListener?.("click", this._containerClickHandler);
+    this._containerClickHandler = (e) => {
+      if (self._bindToken !== bindToken) return;
       const btn = e.target.closest(".btn-remove-item");
       if (btn) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
         const idx = Number(btn.dataset.index);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= MedHub.state.cart.length) return;
         MedHub.state.cart.splice(idx, 1);
         self.updateCartUI();
         if (inspectorEl) {
@@ -1346,7 +1361,8 @@ MedHub.billing = {
           inspectorEl.innerHTML = self.renderItemInspector(self.inspectedItem);
         }
       }
-    });
+    };
+    container.addEventListener("click", this._containerClickHandler);
 
     // Clear Cart
     container.querySelector("#btn-clear-cart")?.addEventListener("click", async () => {

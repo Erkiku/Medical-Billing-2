@@ -405,6 +405,7 @@ MedHub.invoices = {
 
   bindEvents(container) {
     const self = this;
+    const bindToken = (this._bindToken = (this._bindToken || 0) + 1);
 
     const applyMonthSelection = (monthKey) => {
       self._userPickedMonth = true;
@@ -470,8 +471,10 @@ MedHub.invoices = {
       self.render(container);
     });
 
-    // View / Print & Edit Invoice
-    container.addEventListener("click", async (e) => {
+    // View / Print & Edit Invoice (deduplicated across re-renders)
+    if (this._containerClickHandler) container.removeEventListener?.("click", this._containerClickHandler);
+    this._containerClickHandler = async (e) => {
+      if (self._bindToken !== bindToken) return;
       const viewBtn = e.target.closest(".btn-view-invoice");
       if (viewBtn) {
         const id = viewBtn.dataset.id;
@@ -533,7 +536,8 @@ MedHub.invoices = {
         self.updateStatsAndTable();
         MedHub.toast(`Invoice #${bill.bill_no} permanently delete ho gaya aur stock restore ho gaya.`, "success");
       }
-    });
+    };
+    container.addEventListener("click", this._containerClickHandler);
   },
 
   // ==========================================================================

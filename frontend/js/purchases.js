@@ -407,6 +407,7 @@ MedHub.purchases = {
 
   bindEvents(container) {
     const self = this;
+    const bindToken = (this._bindToken = (this._bindToken || 0) + 1);
 
     const applyPurchaseMonth = (monthKey) => {
       self._userPickedMonth = true;
@@ -459,9 +460,6 @@ MedHub.purchases = {
       if (ok) self.render(container);
     };
     container.querySelector("#btn-unlock-purchase-edit")?.addEventListener("click", handleUnlockPurchases);
-    container.addEventListener("click", (e) => {
-      if (e.target.closest("#btn-unlock-pur-kpi")) handleUnlockPurchases();
-    });
 
     container.querySelector("#btn-lock-purchase-edit")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("purchases");
@@ -469,8 +467,14 @@ MedHub.purchases = {
       self.render(container);
     });
 
-    // Purchase Actions: View Details, Edit, Delete
-    container.addEventListener("click", async (e) => {
+    // Purchase Actions: View Details, Edit, Delete, KPI Unlock (deduplicated across re-renders)
+    if (this._containerClickHandler) container.removeEventListener?.("click", this._containerClickHandler);
+    this._containerClickHandler = async (e) => {
+      if (self._bindToken !== bindToken) return;
+      if (e.target.closest("#btn-unlock-pur-kpi")) {
+        handleUnlockPurchases();
+        return;
+      }
       const viewBtn = e.target.closest(".btn-view-purchase-detail");
       if (viewBtn) {
         const id = viewBtn.dataset.id;
@@ -511,7 +515,8 @@ MedHub.purchases = {
         }
         return;
       }
-    });
+    };
+    container.addEventListener("click", this._containerClickHandler);
   },
 
   parseFreeScheme(freeRaw) {
