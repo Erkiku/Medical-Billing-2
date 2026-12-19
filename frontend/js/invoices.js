@@ -119,10 +119,13 @@ MedHub.invoices = {
       });
     }
     const selMonth = this._resolveSelectedMonth(buckets);
+    const lockActive = MedHub.api.isEditSecurityEnabled();
+    const canEdit = MedHub.api.canShowEditControls("invoices");
+    const showMoneyInUi = !lockActive || canEdit;
     const allCount = (this.billsList || []).length;
     const pills = `
       ${buckets.map(bk => `
-        <button type="button" class="tab-pill ${selMonth === bk.key ? "active" : ""}" data-month="${bk.key}" title="${bk.label}: ${bk.activeCount} active bills • ${MedHub.rupee(bk.totalSales)}">
+        <button type="button" class="tab-pill ${selMonth === bk.key ? "active" : ""}" data-month="${bk.key}" title="${bk.label}: ${bk.activeCount} active bills${showMoneyInUi ? ` • ${MedHub.rupee(bk.totalSales)}` : ""}">
           ${bk.key === curKey ? `📅 ${bk.shortLabel}` : bk.shortLabel} (${bk.totalCount})
         </button>
       `).join("")}
@@ -133,12 +136,59 @@ MedHub.invoices = {
     const selectOpts = `
       ${buckets.map(bk => `
         <option value="${bk.key}" ${selMonth === bk.key ? "selected" : ""}>
-          ${bk.label}${bk.key === curKey ? " (Current)" : ""} (${bk.totalCount} bills • ${MedHub.rupee(bk.totalSales)})
+          ${bk.shortLabel}${bk.key === curKey ? " (Current)" : ""} (${bk.totalCount}${showMoneyInUi ? ` • ${MedHub.rupee(bk.totalSales)}` : ""})
         </option>
       `).join("")}
       <option value="ALL" ${selMonth === "ALL" ? "selected" : ""}>All Months (${allCount})</option>
     `;
     return { pills, selectOpts, buckets };
+  },
+
+  _renderInvoicesKpiArea(canEdit, lockActive, selMonth) {
+    if (lockActive && !canEdit) {
+      return `
+        <div class="card" id="bills-kpi-locked-card" style="margin-top: 16px; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(90deg, #fff7ed 0%, #fefce8 100%); border: 1.5px dashed #f59e0b;">
+          <div>
+            <div style="font-weight: 800; color: #92400e; font-size: 14px;">🔒 Monthly Invoices &amp; Financial Summary Locked</div>
+            <div style="font-size: 12.5px; color: #78350f; margin-top: 2px;">Total Invoices, Revenue (₹), Outstanding Dues (₹) aur Unpaid Bills count sirf Security Password enter karne par dikhenge.</div>
+          </div>
+          <button type="button" class="btn-unlock-edit" id="btn-unlock-bills-kpi">🔒 Enter Security Password</button>
+        </div>
+      `;
+    }
+    const scopedList = selMonth === "ALL"
+      ? this.billsList
+      : this.billsList.filter(b => this._getBillMonthKey(b) === selMonth);
+    const activeBills = scopedList.filter(b => !b?.is_cancelled);
+    const totalBills = activeBills.length;
+    const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
+    const totalDue = activeBills.reduce((sum, b) => sum + this._getBillDueAmount(b), 0);
+    const unpaidCount = activeBills.filter(b => this._getBillDueAmount(b) > 0.01).length;
+    const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
+    return `
+      <div class="stats-grid" id="bills-kpi-grid" style="margin-top: 16px;">
+        <div class="stat-card">
+          <span class="stat-label">Total Invoices</span>
+          <span class="stat-value" id="bills-kpi-count">${totalBills}</span>
+          <span class="stat-note" id="bills-kpi-count-note">${scopeLabel}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total Revenue</span>
+          <span class="stat-value" id="bills-kpi-sales">${MedHub.rupee(totalSales)}</span>
+          <span class="stat-note" id="bills-kpi-sales-note">${scopeLabel}</span>
+        </div>
+        <div class="stat-card ${totalDue > 0 ? 'stat-out' : ''}" id="bills-kpi-due-card">
+          <span class="stat-label">Total Outstanding Dues</span>
+          <span class="stat-value" id="bills-kpi-due">${MedHub.rupee(totalDue)}</span>
+          <span class="stat-note">Customer credit balance</span>
+        </div>
+        <div class="stat-card stat-card-clickable ${unpaidCount > 0 ? 'stat-out' : ''} ${this.unpaidOnly ? 'active-filter' : ''}" id="bills-kpi-unpaid-card" title="Click to filter Unpaid / Partial Bills for this month">
+          <span class="stat-label">Unpaid Bills</span>
+          <span class="stat-value" id="bills-kpi-unpaid-count" style="${unpaidCount > 0 ? 'color:#dc2626;' : 'color:#16a34a;'}">${unpaidCount}</span>
+          <span class="stat-note" id="bills-kpi-unpaid-note">${unpaidCount > 0 ? `${scopeLabel} • ${this.unpaidOnly ? 'Showing unpaid only (Click to show all)' : 'Click to view unpaid bills'}` : `All bills paid in ${scopeLabel}`}</span>
+        </div>
+      </div>
+    `;
   },
 
   async render(container) {
@@ -153,12 +203,7 @@ MedHub.invoices = {
       ? this.billsList
       : this.billsList.filter(b => this._getBillMonthKey(b) === selMonth);
     const activeBills = scopedList.filter(b => !b?.is_cancelled);
-    const totalBills = activeBills.length;
-    const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
-    const totalDue = activeBills.reduce((sum, b) => sum + this._getBillDueAmount(b), 0);
-    const unpaidBills = activeBills.filter(b => this._getBillDueAmount(b) > 0.01);
-    const unpaidCount = unpaidBills.length;
-    const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
+    const unpaidCount = activeBills.filter(b => this._getBillDueAmount(b) > 0.01).length;
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("invoices");
 
@@ -191,46 +236,29 @@ MedHub.invoices = {
           </div>
         </div>
 
-        <!-- STATS -->
-        <div class="stats-grid" style="margin-top: 16px;">
-          <div class="stat-card">
-            <span class="stat-label">Total Invoices</span>
-            <span class="stat-value" id="bills-kpi-count">${totalBills}</span>
-            <span class="stat-note" id="bills-kpi-count-note">${scopeLabel}</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Total Revenue</span>
-            <span class="stat-value" id="bills-kpi-sales">${MedHub.rupee(totalSales)}</span>
-            <span class="stat-note" id="bills-kpi-sales-note">${scopeLabel}</span>
-          </div>
-          <div class="stat-card ${totalDue > 0 ? 'stat-out' : ''}" id="bills-kpi-due-card">
-            <span class="stat-label">Total Outstanding Dues</span>
-            <span class="stat-value" id="bills-kpi-due">${MedHub.rupee(totalDue)}</span>
-            <span class="stat-note">Customer credit balance</span>
-          </div>
-          <div class="stat-card stat-card-clickable ${unpaidCount > 0 ? 'stat-out' : ''} ${this.unpaidOnly ? 'active-filter' : ''}" id="bills-kpi-unpaid-card" title="Click to filter Unpaid / Partial Bills for this month">
-            <span class="stat-label">Unpaid Bills</span>
-            <span class="stat-value" id="bills-kpi-unpaid-count" style="${unpaidCount > 0 ? 'color:#dc2626;' : 'color:#16a34a;'}">${unpaidCount}</span>
-            <span class="stat-note" id="bills-kpi-unpaid-note">${unpaidCount > 0 ? `${scopeLabel} • ${this.unpaidOnly ? 'Showing unpaid only (Click to show all)' : 'Click to view unpaid bills'}` : `All bills paid in ${scopeLabel}`}</span>
-          </div>
+        <!-- STATS (Gated behind Security Password when active) -->
+        <div id="bills-kpi-section">
+          ${this._renderInvoicesKpiArea(canEdit, lockActive, selMonth)}
         </div>
 
         <!-- FILTER & MONTH-WISE SWITCHER -->
-        <div class="card filter-bar-card" style="margin-top: 20px;">
-          <div class="filter-bar-flex" style="gap: 12px;">
-            <div class="tab-pills" id="bill-month-tabs-wrap" style="flex-wrap: wrap;">
-              ${monthUi.pills}
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto;">
+        <div class="card filter-bar-card" style="margin-top: 16px;">
+          <div class="filter-bar-flex" style="gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <div class="tab-pills" id="bill-month-tabs-wrap" style="flex-wrap: wrap;">
+                ${monthUi.pills}
+              </div>
               <button type="button" class="tab-pill ${this.unpaidOnly ? 'active' : ''}" id="btn-bill-unpaid-toggle" style="${unpaidCount > 0 && !this.unpaidOnly ? 'border-color:#fca5a5;color:#b91c1c;background:#fff5f5;' : ''}" title="Show only Unpaid & Partial Bills in selected month">
                 ⚠️ Unpaid (<span id="bill-filter-unpaid-count">${unpaidCount}</span>)
               </button>
-              <select id="bill-month-select" class="input-inline" style="min-width: 190px; font-weight: 700; padding: 6px 10px; border-radius: 8px;">
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; flex: 0 1 auto; flex-wrap: wrap;">
+              <select id="bill-month-select" class="input-inline" style="width: 210px; font-weight: 700; padding: 6px 10px; border-radius: 8px;">
                 ${monthUi.selectOpts}
               </select>
-              <div class="search-input-wrap-sm" style="min-width: 250px;">
+              <div class="search-input-wrap-sm" style="width: 235px;">
                 <span class="search-icon">${MedHub.icons.search}</span>
-                <input type="text" id="bill-search-input" placeholder="Search by Bill No, Customer, Mobile, Doctor..." value="${this.searchFilter}" />
+                <input type="text" id="bill-search-input" placeholder="Search Bill No, Customer, Mobile..." value="${this.searchFilter}" />
               </div>
             </div>
           </div>
@@ -328,9 +356,11 @@ MedHub.invoices = {
             <td colspan="9" style="padding: 8px 14px; font-weight: 800; color: #1e3a8a; font-size: 12.5px;">
               <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                 <span>📅 ${bk ? bk.label : this._formatMonthLabel(mKey, false)}</span>
-                <span style="font-size: 12px; color: #334155; font-weight: 700;">
-                  ${bk ? bk.activeCount : 0} Active Bills • Sales: ${MedHub.rupee(bk ? bk.totalSales : 0)} • Paid: ${MedHub.rupee(bk ? bk.totalPaid : 0)}${bk && bk.totalDue > 0 ? ` • <span style="color:#dc2626;">Due: ${MedHub.rupee(bk.totalDue)}</span>` : ""}
-                </span>
+                ${canEdit && bk ? `
+                  <span style="font-size: 12px; color: #334155; font-weight: 700;">
+                    ${bk.activeCount} Active Bills • Sales: ${MedHub.rupee(bk.totalSales)} • Paid: ${MedHub.rupee(bk.totalPaid)}${bk.totalDue > 0 ? ` • <span style="color:#dc2626;">Due: ${MedHub.rupee(bk.totalDue)}</span>` : ""}
+                  </span>
+                ` : `<span style="font-size: 11.5px; color: #64748b; font-weight: 600;">${bk ? bk.activeCount : 0} bills (Enter Security Password for totals)</span>`}
               </div>
             </td>
           </tr>
@@ -394,45 +424,15 @@ MedHub.invoices = {
       ? this.billsList
       : this.billsList.filter(b => this._getBillMonthKey(b) === selMonth);
     const activeBills = scopedList.filter(b => !b?.is_cancelled);
-    const totalBills = activeBills.length;
-    const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
-    const totalDue = activeBills.reduce((sum, b) => sum + this._getBillDueAmount(b), 0);
     const unpaidCount = activeBills.filter(b => this._getBillDueAmount(b) > 0.01).length;
-    const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
+    const lockActive = MedHub.api.isEditSecurityEnabled();
+    const canEdit = MedHub.api.canShowEditControls("invoices");
 
-    const cEl = document.getElementById("bills-kpi-count");
-    const cNote = document.getElementById("bills-kpi-count-note");
-    const sEl = document.getElementById("bills-kpi-sales");
-    const sNote = document.getElementById("bills-kpi-sales-note");
-    const dEl = document.getElementById("bills-kpi-due");
-    const dCard = document.getElementById("bills-kpi-due-card");
-    const uEl = document.getElementById("bills-kpi-unpaid-count");
-    const uNote = document.getElementById("bills-kpi-unpaid-note");
-    const uCard = document.getElementById("bills-kpi-unpaid-card");
+    const kpiSec = document.getElementById("bills-kpi-section");
+    if (kpiSec) kpiSec.innerHTML = this._renderInvoicesKpiArea(canEdit, lockActive, selMonth);
+
     const uToggleBtn = document.getElementById("btn-bill-unpaid-toggle");
     const uToggleCount = document.getElementById("bill-filter-unpaid-count");
-    if (cEl) cEl.innerText = totalBills;
-    if (cNote) cNote.innerText = scopeLabel;
-    if (sEl) sEl.innerText = MedHub.rupee(totalSales);
-    if (sNote) sNote.innerText = scopeLabel;
-    if (dEl) dEl.innerText = MedHub.rupee(totalDue);
-    if (dCard) {
-      if (totalDue > 0) dCard.classList.add("stat-out");
-      else dCard.classList.remove("stat-out");
-    }
-    if (uEl) {
-      uEl.innerText = unpaidCount;
-      if (uEl.style) uEl.style.color = unpaidCount > 0 ? "#dc2626" : "#16a34a";
-    }
-    if (uNote) {
-      uNote.innerText = unpaidCount > 0
-        ? `${scopeLabel} • ${this.unpaidOnly ? "Showing unpaid only (Click to show all)" : "Click to view unpaid bills"}`
-        : `All bills paid in ${scopeLabel}`;
-    }
-    if (uCard) {
-      uCard.classList?.toggle("stat-out", unpaidCount > 0);
-      uCard.classList?.toggle("active-filter", Boolean(this.unpaidOnly));
-    }
     if (uToggleCount) uToggleCount.innerText = unpaidCount;
     if (uToggleBtn) {
       uToggleBtn.classList?.toggle("active", Boolean(this.unpaidOnly));
@@ -482,7 +482,6 @@ MedHub.invoices = {
       self.unpaidOnly = !self.unpaidOnly;
       self.updateStatsAndTable();
     };
-    container.querySelector("#bills-kpi-unpaid-card")?.addEventListener("click", toggleUnpaidFilter);
     container.querySelector("#btn-bill-unpaid-toggle")?.addEventListener("click", toggleUnpaidFilter);
 
     container.querySelector("#btn-refresh-bills")?.addEventListener("click", async () => {
@@ -538,6 +537,15 @@ MedHub.invoices = {
     if (this._containerClickHandler) container.removeEventListener?.("click", this._containerClickHandler);
     this._containerClickHandler = async (e) => {
       if (self._bindToken !== bindToken) return;
+      if (e.target.closest("#btn-unlock-bills-kpi")) {
+        const ok = await MedHub.api.promptUnlockEditMode("Invoices & Monthly Financial Summary", "invoices");
+        if (ok) self.render(container);
+        return;
+      }
+      if (e.target.closest("#bills-kpi-unpaid-card")) {
+        toggleUnpaidFilter();
+        return;
+      }
       const viewBtn = e.target.closest(".btn-view-invoice");
       if (viewBtn) {
         const id = viewBtn.dataset.id;
