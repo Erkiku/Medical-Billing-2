@@ -52,12 +52,12 @@ MedHub.reports = {
           </div>
           <div class="header-action-btns">
             ${lockActive && !canShowKpis ? `
-              <button type="button" class="btn-unlock-edit" id="btn-unlock-reports-edit">
-                🔒 Unlock GST Summary
+              <button type="button" class="btn-unlock-edit" id="btn-unlock-reports-edit" title="Unlock summary KPIs across pages">
+                🔒 Unlock
               </button>
             ` : (lockActive ? `
-              <button type="button" class="btn-lock-edit" id="btn-lock-reports-edit" title="Hide and lock GST summary">
-                🔓 Lock Summary
+              <button type="button" class="btn-lock-edit" id="btn-lock-reports-edit" title="Lock summary KPIs across pages">
+                🔓 Lock
               </button>
             ` : "")}
             <button type="button" class="btn-outline" id="btn-export-gst">
@@ -93,20 +93,7 @@ MedHub.reports = {
             <span class="stat-note">50% of GST</span>
           </div>
         </div>
-        ` : `
-        <div class="card" id="reports-kpi-locked-card" style="margin-top: 16px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border: 1px dashed #cbd5e1; background: #f8fafc;">
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 18px;">🔒</span>
-            <div>
-              <div style="font-weight: 700; color: #0f172a; font-size: 14px;">GST Sales & Tax Summary Locked</div>
-              <div style="font-size: 12px; color: #64748b;">Enter Security Password to view Total Gross Sales, Taxable Turnover, CGST & SGST totals.</div>
-            </div>
-          </div>
-          <button type="button" class="btn-unlock-edit" id="btn-unlock-reports-kpi">
-            🔒 Enter Security Password
-          </button>
-        </div>
-        `}
+        ` : ""}
 
         <!-- SCHEDULE H / H1 AUDIT REGISTER -->
         <div class="card table-card" style="margin-top: 24px;">
@@ -158,15 +145,14 @@ MedHub.reports = {
     `;
 
     const handleUnlockReports = async () => {
-      if (await MedHub.api.promptUnlockEditMode("Reports & GST Summary", "reports")) {
+      if (await MedHub.api.promptUnlockEditMode("Summary & Edit Access", "reports")) {
         this.render(container);
       }
     };
     container.querySelector("#btn-unlock-reports-edit")?.addEventListener("click", handleUnlockReports);
-    container.querySelector("#btn-unlock-reports-kpi")?.addEventListener("click", handleUnlockReports);
     container.querySelector("#btn-lock-reports-edit")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("reports");
-      MedHub.toast("Reports GST summary is now hidden and locked.", "info");
+      MedHub.toast("Summary & edit access locked.", "info");
       this.render(container);
     });
 

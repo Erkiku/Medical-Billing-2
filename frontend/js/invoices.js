@@ -146,15 +146,7 @@ MedHub.invoices = {
 
   _renderInvoicesKpiArea(canEdit, lockActive, selMonth) {
     if (lockActive && !canEdit) {
-      return `
-        <div class="card" id="bills-kpi-locked-card" style="margin-top: 16px; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(90deg, #fff7ed 0%, #fefce8 100%); border: 1.5px dashed #f59e0b;">
-          <div>
-            <div style="font-weight: 800; color: #92400e; font-size: 14px;">🔒 Monthly Invoices &amp; Financial Summary Locked</div>
-            <div style="font-size: 12.5px; color: #78350f; margin-top: 2px;">Total Invoices, Revenue (₹), Outstanding Dues (₹) aur Unpaid Bills count sirf Security Password enter karne par dikhenge.</div>
-          </div>
-          <button type="button" class="btn-unlock-edit" id="btn-unlock-bills-kpi">🔒 Enter Security Password</button>
-        </div>
-      `;
+      return "";
     }
     const scopedList = selMonth === "ALL"
       ? this.billsList
@@ -225,12 +217,12 @@ MedHub.invoices = {
               ${MedHub.icons.print} Download PDF
             </button>
             ${lockActive && !canEdit ? `
-              <button type="button" class="btn-unlock-edit" id="btn-unlock-invoice-edit">
-                🔒 Unlock Bill Edit
+              <button type="button" class="btn-unlock-edit" id="btn-unlock-invoice-edit" title="Unlock summary KPIs & edit options across pages">
+                🔒 Unlock
               </button>
             ` : (lockActive ? `
-              <button type="button" class="btn-lock-edit" id="btn-lock-invoice-edit" title="Hide and lock bill edit option">
-                🔓 Lock Edit
+              <button type="button" class="btn-lock-edit" id="btn-lock-invoice-edit" title="Lock summary KPIs & edit options across pages">
+                🔓 Lock
               </button>
             ` : "")}
           </div>
@@ -521,15 +513,15 @@ MedHub.invoices = {
       MedHub.exportToPdf("printable-bills-table", `Invoices_Report_${suffix}`);
     });
 
-    // Unlock / Lock Bill Edit Options (scoped strictly to Invoices section)
+    // Unlock / Lock Summary & Edit Options (common lock across KPI pages)
     container.querySelector("#btn-unlock-invoice-edit")?.addEventListener("click", async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Invoice Edit Option", "invoices");
+      const ok = await MedHub.api.promptUnlockEditMode("Summary & Edit Access", "invoices");
       if (ok) self.render(container);
     });
 
     container.querySelector("#btn-lock-invoice-edit")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("invoices");
-      MedHub.toast("Invoice edit option is now hidden and locked.", "info");
+      MedHub.toast("Summary & edit access locked.", "info");
       self.render(container);
     });
 
@@ -537,11 +529,6 @@ MedHub.invoices = {
     if (this._containerClickHandler) container.removeEventListener?.("click", this._containerClickHandler);
     this._containerClickHandler = async (e) => {
       if (self._bindToken !== bindToken) return;
-      if (e.target.closest("#btn-unlock-bills-kpi")) {
-        const ok = await MedHub.api.promptUnlockEditMode("Invoices & Monthly Financial Summary", "invoices");
-        if (ok) self.render(container);
-        return;
-      }
       if (e.target.closest("#bills-kpi-unpaid-card")) {
         toggleUnpaidFilter();
         return;

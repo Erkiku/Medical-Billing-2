@@ -48,12 +48,12 @@ MedHub.ledger = {
           </div>
           <div class="header-action-btns">
             ${lockActive && !canEdit ? `
-              <button type="button" class="btn-unlock-edit" id="btn-unlock-ledger-edit">
-                🔒 Unlock Edit Options
+              <button type="button" class="btn-unlock-edit" id="btn-unlock-ledger-edit" title="Unlock summary KPIs & settle options across pages">
+                🔒 Unlock
               </button>
             ` : (lockActive ? `
-              <button type="button" class="btn-lock-edit" id="btn-lock-ledger-edit" title="Hide and lock edit options">
-                🔓 Lock Edit
+              <button type="button" class="btn-lock-edit" id="btn-lock-ledger-edit" title="Lock summary KPIs & settle options across pages">
+                🔓 Lock
               </button>
             ` : "")}
             <button type="button" class="btn-outline" id="btn-export-ledger">
@@ -75,20 +75,7 @@ MedHub.ledger = {
             <span class="stat-note">Pending customer credit</span>
           </div>
         </div>
-        ` : `
-        <div class="card" id="ledger-kpi-locked-card" style="margin-top: 16px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border: 1px dashed #cbd5e1; background: #f8fafc;">
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 18px;">🔒</span>
-            <div>
-              <div style="font-weight: 700; color: #0f172a; font-size: 14px;">Customer Count & Udhaar Summary Locked</div>
-              <div style="font-size: 12px; color: #64748b;">Enter Security Password to view Total Registered Customers and Total Udhaar / Dues.</div>
-            </div>
-          </div>
-          <button type="button" class="btn-unlock-edit" id="btn-unlock-ledger-kpi">
-            🔒 Enter Security Password
-          </button>
-        </div>
-        `}
+        ` : ""}
 
         <div class="card table-card" style="margin-top: 20px;">
           <div class="table-wrap">
@@ -136,15 +123,14 @@ MedHub.ledger = {
     `;
 
     const handleUnlockLedger = async () => {
-      if (await MedHub.api.promptUnlockEditMode("Ledger Edit & Udhaar Summary", "ledger")) {
+      if (await MedHub.api.promptUnlockEditMode("Summary & Edit Access", "ledger")) {
         this.render(container);
       }
     };
     container.querySelector("#btn-unlock-ledger-edit")?.addEventListener("click", handleUnlockLedger);
-    container.querySelector("#btn-unlock-ledger-kpi")?.addEventListener("click", handleUnlockLedger);
     container.querySelector("#btn-lock-ledger-edit")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("ledger");
-      MedHub.toast("Ledger edit options are now hidden and locked.", "info");
+      MedHub.toast("Summary & edit access locked.", "info");
       this.render(container);
     });
 

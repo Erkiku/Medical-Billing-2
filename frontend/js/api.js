@@ -962,6 +962,9 @@ MedHub.api = {
     const raw = String(section || MedHub.router?.currentPage || MedHub.state?.page || "default")
       .toLowerCase()
       .trim();
+    if (["dashboard", "invoices", "purchases", "reports", "ledger"].includes(raw)) {
+      return "common";
+    }
     return raw || "default";
   },
 
@@ -1047,7 +1050,7 @@ MedHub.api = {
   onEditSecurityPageChange(newPageId, nowMs = Date.now()) {
     const storedHash = this.getEditSecurityHash();
     if (!storedHash) return;
-    const activeSec = String(newPageId || "").toLowerCase().trim();
+    const activeSec = this._resolveSecuritySection(newPageId);
     const unlockedSecs = this._getUnlockedSections();
 
     for (const sec of unlockedSecs) {
@@ -1069,10 +1072,11 @@ MedHub.api = {
           const remaining = Math.max(0, this.EDIT_AWAY_TIMEOUT_MS - (nowMs - this._getSectionLeftAt(sec)));
           const timer = setTimeout(() => {
             delete this._editAutoLockTimers[sec];
-            const curPage = String(MedHub.router?.currentPage || MedHub.state?.page || "").toLowerCase().trim();
+            const curPage = this._resolveSecuritySection(MedHub.router?.currentPage || MedHub.state?.page || "");
             if (curPage !== sec && this._isSectionAwayExpired(sec, Date.now())) {
               this.lockEditSession(sec);
               const labelMap = {
+                common: "Summary & Edit Lock",
                 inventory: "Medicines & Stock",
                 invoices: "Invoices & Bills",
                 purchases: "Purchases",
@@ -1081,7 +1085,7 @@ MedHub.api = {
                 dashboard: "Dashboard",
                 security: "Security"
               };
-              MedHub.toast && MedHub.toast(`${labelMap[sec] || sec} edit mode auto-locked after 2 min away.`, "info");
+              MedHub.toast && MedHub.toast(`${labelMap[sec] || sec} auto-locked after 2 min away.`, "info");
             }
           }, remaining);
           if (timer && typeof timer.unref === "function") timer.unref();

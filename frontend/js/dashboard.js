@@ -121,17 +121,6 @@ MedHub.dashboard = {
     const stats = this.computeStats(medicines, bills, new Date(), purchases);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("dashboard");
-    const lockedPanelHtml = (lockActive && !canEdit)
-      ? (typeof MedHub.renderSecurityLockedPanel === "function"
-          ? MedHub.renderSecurityLockedPanel({
-              title: "Dashboard Financial & Stock KPIs Locked",
-              message: "Daily Income, Monthly Income, Total Revenue, Catalog Medicines, Low/Out Stock, Customer Dues & Live Sell Return sirf Security Password enter karne ke baad dikhenge.",
-              metaBadge: "Protected • Enter PIN to View",
-              buttonId: "btn-unlock-dashboard-panel",
-              buttonLabel: "🔒 Enter Security Password to Show Dashboard"
-            })
-          : `<div class="card" style="padding:28px;text-align:center;margin-top:20px;"><h3>🔒 Dashboard Locked</h3><p>Enter Security Password to view KPIs.</p><button type="button" class="btn-primary" id="btn-unlock-dashboard-panel">🔒 Unlock Dashboard</button></div>`)
-      : "";
 
     container.innerHTML = `
       <div class="dashboard-wrap">
@@ -145,12 +134,12 @@ MedHub.dashboard = {
               ↻ Refresh
             </button>
             ${lockActive && !canEdit ? `
-              <button type="button" class="btn-unlock-edit" id="btn-dash-unlock">
-                🔒 Enter Security Password
+              <button type="button" class="btn-unlock-edit" id="btn-dash-unlock" title="Unlock summary KPIs across pages">
+                🔒 Unlock
               </button>
             ` : (lockActive ? `
-              <button type="button" class="btn-lock-edit" id="btn-dash-lock">
-                🔓 Lock Dashboard
+              <button type="button" class="btn-lock-edit" id="btn-dash-lock" title="Lock summary KPIs across pages">
+                🔓 Lock
               </button>
             ` : "")}
             <button type="button" class="btn-primary" id="btn-dash-pos">
@@ -159,7 +148,7 @@ MedHub.dashboard = {
           </div>
         </div>
 
-        ${(lockActive && !canEdit) ? lockedPanelHtml : `
+        ${(!lockActive || canEdit) ? `
         <div class="stats-grid" style="margin-top: 20px;">
           <div class="stat-card stat-income stat-card-clickable" id="dash-kpi-card-daily" data-nav="invoices" title="View today's invoices">
             <span class="stat-label">Daily Income (Today)</span>
@@ -197,6 +186,7 @@ MedHub.dashboard = {
             <span class="stat-note">${stats.sellReturnSkus} med${stats.sellReturnSkus === 1 ? "" : "s"} • ${stats.sellReturnUnits} tabs/units • Value ${MedHub.rupee(stats.sellReturnValue)}</span>
           </div>
         </div>
+        ` : ""}
 
         <!-- RECENT ACTIVITY GRID -->
         <div class="dashboard-bottom-grid" style="margin-top: 24px;">
@@ -265,7 +255,6 @@ MedHub.dashboard = {
             </table>
           </div>
         </div>
-        `}
       </div>
     `;
 
@@ -275,15 +264,14 @@ MedHub.dashboard = {
       MedHub.toast("Dashboard stats updated!", "success");
     });
     const handleUnlockDashboard = async () => {
-      if (await MedHub.api.promptUnlockEditMode("Dashboard Overview & KPIs", "dashboard")) {
+      if (await MedHub.api.promptUnlockEditMode("Summary & Edit Access", "dashboard")) {
         this.render(container);
       }
     };
     container.querySelector("#btn-dash-unlock")?.addEventListener("click", handleUnlockDashboard);
-    container.querySelector("#btn-unlock-dashboard-panel")?.addEventListener("click", handleUnlockDashboard);
     container.querySelector("#btn-dash-lock")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("dashboard");
-      MedHub.toast("Dashboard edit mode locked.", "info");
+      MedHub.toast("Summary & edit access locked.", "info");
       this.render(container);
     });
     container.querySelector("#btn-dash-pos")?.addEventListener("click", () => {

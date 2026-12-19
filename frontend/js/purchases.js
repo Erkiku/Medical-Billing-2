@@ -177,15 +177,7 @@ MedHub.purchases = {
 
   _renderPurchaseKpiArea(canEdit, lockActive, selMonth) {
     if (lockActive && !canEdit) {
-      return `
-        <div class="card" id="pur-kpi-locked-card" style="margin-top: 16px; padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(90deg, #fff7ed 0%, #fefce8 100%); border: 1.5px dashed #f59e0b;">
-          <div>
-            <div style="font-weight: 800; color: #92400e; font-size: 14px;">🔒 Monthly Purchase Summary Locked</div>
-            <div style="font-size: 12.5px; color: #78350f; margin-top: 2px;">Total Inward Orders, Total Stock Purchased (₹), Paid &amp; Unpaid Dues sirf Security Password enter karne par dikhenge.</div>
-          </div>
-          <button type="button" class="btn-unlock-edit" id="btn-unlock-pur-kpi">🔒 Enter Security Password</button>
-        </div>
-      `;
+      return "";
     }
     const scoped = this.getFilteredPurchases();
     const sum = this._computeScopedSummary(scoped);
@@ -343,12 +335,12 @@ MedHub.purchases = {
               ${MedHub.icons.download} Download Excel
             </button>
             ${lockActive && !canEdit ? `
-              <button type="button" class="btn-unlock-edit" id="btn-unlock-purchase-edit">
-                🔒 Unlock Details &amp; Stats
+              <button type="button" class="btn-unlock-edit" id="btn-unlock-purchase-edit" title="Unlock summary KPIs & details across pages">
+                🔒 Unlock
               </button>
             ` : (lockActive ? `
-              <button type="button" class="btn-lock-edit" id="btn-lock-purchase-edit" title="Hide and lock details & monthly stats">
-                🔓 Lock Edit
+              <button type="button" class="btn-lock-edit" id="btn-lock-purchase-edit" title="Lock summary KPIs & details across pages">
+                🔓 Lock
               </button>
             ` : "")}
             <button type="button" class="btn-primary" id="btn-open-purchase-modal">
@@ -454,27 +446,23 @@ MedHub.purchases = {
       self.openNewPurchaseModal();
     });
 
-    // Unlock / Lock Purchase Edit Options & Monthly Summary (scoped strictly to Purchases section)
+    // Unlock / Lock Common Summary & Details
     const handleUnlockPurchases = async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Purchase Details & Monthly Summary", "purchases");
+      const ok = await MedHub.api.promptUnlockEditMode("Summary & Edit Access", "purchases");
       if (ok) self.render(container);
     };
     container.querySelector("#btn-unlock-purchase-edit")?.addEventListener("click", handleUnlockPurchases);
 
     container.querySelector("#btn-lock-purchase-edit")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("purchases");
-      MedHub.toast("Purchase edit options are now hidden and locked.", "info");
+      MedHub.toast("Summary & edit access locked.", "info");
       self.render(container);
     });
 
-    // Purchase Actions: View Details, Edit, Delete, KPI Unlock (deduplicated across re-renders)
+    // Purchase Actions: View Details, Edit, Delete (deduplicated across re-renders)
     if (this._containerClickHandler) container.removeEventListener?.("click", this._containerClickHandler);
     this._containerClickHandler = async (e) => {
       if (self._bindToken !== bindToken) return;
-      if (e.target.closest("#btn-unlock-pur-kpi")) {
-        handleUnlockPurchases();
-        return;
-      }
       const viewBtn = e.target.closest(".btn-view-purchase-detail");
       if (viewBtn) {
         const id = viewBtn.dataset.id;
