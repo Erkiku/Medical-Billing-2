@@ -3727,8 +3727,8 @@ input[type="number"] {
 
 .dash-poster-card {
   position: relative;
-  margin-top: 22px;
-  min-height: 220px;
+  margin-top: 18px;
+  min-height: 290px;
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--cream-border);
@@ -3757,12 +3757,12 @@ input[type="number"] {
 .dash-poster-content {
   position: relative;
   z-index: 2;
-  padding: 24px 28px;
-  max-width: 680px;
+  padding: 32px 36px;
+  max-width: 720px;
   color: #ffffff;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .dash-poster-meta-row {
@@ -3796,7 +3796,7 @@ input[type="number"] {
 
 .dash-poster-headline {
   margin: 2px 0 0;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 800;
   line-height: 1.25;
   color: #ffffff;
@@ -3805,8 +3805,8 @@ input[type="number"] {
 
 .dash-poster-sub {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.55;
   color: rgba(241, 245, 249, 0.92);
 }
 
@@ -3849,9 +3849,9 @@ input[type="number"] {
 }
 
 @media (max-width: 768px) {
-  .dash-poster-card { min-height: 190px; }
-  .dash-poster-content { padding: 18px; }
-  .dash-poster-headline { font-size: 18px; }
+  .dash-poster-card { min-height: 230px; }
+  .dash-poster-content { padding: 20px; }
+  .dash-poster-headline { font-size: 20px; }
   .dash-poster-overlay {
     background: linear-gradient(180deg, rgba(11, 28, 66, 0.72) 0%, rgba(11, 28, 66, 0.92) 100%);
   }

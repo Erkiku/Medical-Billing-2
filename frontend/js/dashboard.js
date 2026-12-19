@@ -394,8 +394,28 @@ MedHub.dashboard = {
         </div>
         ` : ""}
 
+        <!-- LIVE FREE CC0 PHARMACY & HEALTH POSTER (ABOVE RECENT ACTIVITY, CHANGES ON EVERY REFRESH) -->
+        <div class="dash-poster-card" id="dash-poster-section">
+          <img id="dash-poster-img" class="dash-poster-bg" src="${initialPoster?.url || 'images/pharmacist_hero.jpg'}" onerror="this.onerror=null;this.src='images/pharmacist_hero.jpg';" alt="Live Healthcare Poster" loading="lazy" />
+          <div class="dash-poster-overlay"></div>
+          <div class="dash-poster-content">
+            <div class="dash-poster-meta-row">
+              <span class="dash-poster-pill" id="dash-poster-badge">${initTopic.tag} • ${initialPoster?.license || "CC0 Free"}</span>
+              <span class="dash-poster-store-tag">${storeTitle}</span>
+            </div>
+            <h3 class="dash-poster-headline" id="dash-poster-headline">${initTopic.headline}</h3>
+            <p class="dash-poster-sub" id="dash-poster-sub">${initTopic.subtext}</p>
+            <div class="dash-poster-footer">
+              <span class="dash-poster-credit" id="dash-poster-credit">${initialPoster?.source || "Openverse CC0 Live"} • Changes on every refresh</span>
+              <button type="button" class="dash-poster-next-btn" id="btn-dash-next-poster" title="Load another real-time free CC0 poster">
+                ↻ Next Poster
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- RECENT ACTIVITY GRID -->
-        <div class="dashboard-bottom-grid" style="margin-top: 24px;">
+        <div class="dashboard-bottom-grid" style="margin-top: 20px;">
           <!-- Recent Invoices -->
           <div class="card">
             <div class="card-header-flex" style="margin-bottom: 12px;">
@@ -459,26 +479,6 @@ MedHub.dashboard = {
                 }).join("") || `<tr><td colspan="4" class="table-empty">Sabhi medicines stock me hain!</td></tr>`}
               </tbody>
             </table>
-          </div>
-        </div>
-
-        <!-- LIVE FREE CC0 PHARMACY & HEALTH POSTER (CHANGES ON EVERY REFRESH) -->
-        <div class="dash-poster-card" id="dash-poster-section">
-          <img id="dash-poster-img" class="dash-poster-bg" src="${initialPoster?.url || 'images/pharmacist_hero.jpg'}" onerror="this.onerror=null;this.src='images/pharmacist_hero.jpg';" alt="Live Healthcare Poster" loading="lazy" />
-          <div class="dash-poster-overlay"></div>
-          <div class="dash-poster-content">
-            <div class="dash-poster-meta-row">
-              <span class="dash-poster-pill" id="dash-poster-badge">${initTopic.tag} • ${initialPoster?.license || "CC0 Free"}</span>
-              <span class="dash-poster-store-tag">${storeTitle}</span>
-            </div>
-            <h3 class="dash-poster-headline" id="dash-poster-headline">${initTopic.headline}</h3>
-            <p class="dash-poster-sub" id="dash-poster-sub">${initTopic.subtext}</p>
-            <div class="dash-poster-footer">
-              <span class="dash-poster-credit" id="dash-poster-credit">${initialPoster?.source || "Openverse CC0 Live"} • Changes on every refresh</span>
-              <button type="button" class="dash-poster-next-btn" id="btn-dash-next-poster" title="Load another real-time free CC0 poster">
-                ↻ Next Poster
-              </button>
-            </div>
           </div>
         </div>
       </div>
