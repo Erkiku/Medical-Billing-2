@@ -262,7 +262,7 @@ MedHub.invoices = {
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Bill #</th>
+                  <th>Bill No</th>
                   <th>Date & Time</th>
                   <th>Customer</th>
                   <th>Doctor</th>
@@ -366,7 +366,7 @@ MedHub.invoices = {
       const isPaid = paid >= grand && grand > 0 ? true : (due === 0);
       const isPartial = paid > 0 && due > 0;
       const statusBadge = isReturnedSource
-        ? `<span class="badge-status status-out" title="${b.cancel_reason || 'Returned'}">RETURNED${b.sales_return_meta?.replaced_by_bill_no ? ` → #${b.sales_return_meta.replaced_by_bill_no}` : ""}</span>`
+        ? `<span class="badge-status status-out" title="${b.cancel_reason || 'Returned'}">RETURNED${b.sales_return_meta?.replaced_by_bill_no ? ` → ${b.sales_return_meta.replaced_by_bill_no}` : ""}</span>`
         : (isPaid
           ? `<span class="badge-status status-paid">PAID</span>`
           : (isPartial ? `<span class="badge-status status-low">PARTIAL</span>` : `<span class="badge-status status-out">UNPAID</span>`));
@@ -374,8 +374,8 @@ MedHub.invoices = {
       return monthHeaderRow + `
         <tr style="${isReturnedSource ? 'opacity: 0.72; background: #fffafa;' : ''}">
           <td>
-            <strong>#${b.bill_no}</strong>
-            ${isRevisedFromReturn ? `<div class="sub-text" style="color:#b91c1c;font-weight:700;">From #${b.sales_return_meta.returned_from_bill_no} (Ret -₹${Number(b.sales_return_meta.return_amount || 0).toFixed(2)})</div>` : ""}
+            <strong>${b.bill_no}</strong>
+            ${isRevisedFromReturn ? `<div class="sub-text" style="color:#b91c1c;font-weight:700;">From ${b.sales_return_meta.returned_from_bill_no} (Ret -₹${Number(b.sales_return_meta.return_amount || 0).toFixed(2)})</div>` : ""}
           </td>
           <td>${new Date(b.bill_date).toLocaleDateString("en-IN", { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
           <td>

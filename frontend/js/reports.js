@@ -108,7 +108,7 @@ MedHub.reports = {
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Bill #</th>
+                  <th>Bill No</th>
                   <th>Date</th>
                   <th>Patient Name & Address</th>
                   <th>Prescribing Doctor</th>
@@ -121,7 +121,7 @@ MedHub.reports = {
               <tbody>
                 ${scheduleHItems.length ? scheduleHItems.map(it => `
                   <tr>
-                    <td><strong>#${it.bill_no}</strong></td>
+                    <td><strong>${it.bill_no}</strong></td>
                     <td>${MedHub.formatDate(it.date)}</td>
                     <td>
                       <strong>${it.customer_name || "Patient"}</strong>

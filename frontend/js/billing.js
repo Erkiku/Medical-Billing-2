@@ -1960,7 +1960,7 @@ MedHub.billing = {
       `🧾 *TAX INVOICE - ${store.store_name}*\n` +
       (lic.gstin ? `GSTIN: ${lic.gstin}\n` : "") +
       (lic.dlDisplay ? `D.L. No: ${lic.dlDisplay}\n` : "") +
-      `Bill No: #${bill.bill_no} | Date: ${invoiceDateStr}\n` +
+      `Bill No: ${bill.bill_no} | Date: ${invoiceDateStr}\n` +
       `Patient: ${bill.customer_name || "Walk-in Customer"}\n` +
       `Doctor: ${bill.doctor_name || "Self"}\n\n` +
       `*Items:*\n` +
@@ -2172,7 +2172,7 @@ MedHub.billing = {
 
                 <div class="digital-customer-box">
                   <div style="display:flex;justify-content:space-between;">
-                    <span><strong>Bill #:</strong> ${bill.bill_no}</span>
+                    <span><strong>Bill No:</strong> ${bill.bill_no}</span>
                     <span><strong>Date:</strong> ${invoiceDateStr}</span>
                   </div>
                   <div style="margin-top:4px;">

@@ -199,7 +199,7 @@ MedHub.dashboard = {
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Bill #</th>
+                  <th>Bill No</th>
                   <th>Customer</th>
                   <th>Total</th>
                   <th>Status</th>
@@ -213,7 +213,7 @@ MedHub.dashboard = {
                   const statusTxt = pd >= gt ? "PAID" : (pd > 0 ? "PARTIAL" : "DUE");
                   return `
                   <tr>
-                    <td><strong>#${b.bill_no}</strong></td>
+                    <td><strong>${b.bill_no}</strong></td>
                     <td>${b.customer_name || "Walk-in Customer"}</td>
                     <td><strong>${MedHub.rupee(gt)}</strong></td>
                     <td><span class="badge-status ${statusCls}">${statusTxt}</span></td>
