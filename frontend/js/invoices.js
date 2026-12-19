@@ -9,7 +9,15 @@ MedHub.invoices = {
   billsList: [],
   searchFilter: "",
   selectedMonth: "",
+  unpaidOnly: false,
   _userPickedMonth: false,
+
+  _getBillDueAmount(b) {
+    if (!b || b.is_cancelled) return 0;
+    const grand = Number(b.grand_total) || 0;
+    const paid = Number(b.paid_amount) || 0;
+    return Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (grand - paid)) || 0);
+  },
 
   _getCurrentMonthKey() {
     const now = new Date();
@@ -147,7 +155,9 @@ MedHub.invoices = {
     const activeBills = scopedList.filter(b => !b?.is_cancelled);
     const totalBills = activeBills.length;
     const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
-    const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
+    const totalDue = activeBills.reduce((sum, b) => sum + this._getBillDueAmount(b), 0);
+    const unpaidBills = activeBills.filter(b => this._getBillDueAmount(b) > 0.01);
+    const unpaidCount = unpaidBills.length;
     const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("invoices");
@@ -198,6 +208,11 @@ MedHub.invoices = {
             <span class="stat-value" id="bills-kpi-due">${MedHub.rupee(totalDue)}</span>
             <span class="stat-note">Customer credit balance</span>
           </div>
+          <div class="stat-card stat-card-clickable ${unpaidCount > 0 ? 'stat-out' : ''} ${this.unpaidOnly ? 'active-filter' : ''}" id="bills-kpi-unpaid-card" title="Click to filter Unpaid / Partial Bills for this month">
+            <span class="stat-label">Unpaid Bills</span>
+            <span class="stat-value" id="bills-kpi-unpaid-count" style="${unpaidCount > 0 ? 'color:#dc2626;' : 'color:#16a34a;'}">${unpaidCount}</span>
+            <span class="stat-note" id="bills-kpi-unpaid-note">${unpaidCount > 0 ? `${scopeLabel} • ${this.unpaidOnly ? 'Showing unpaid only (Click to show all)' : 'Click to view unpaid bills'}` : `All bills paid in ${scopeLabel}`}</span>
+          </div>
         </div>
 
         <!-- FILTER & MONTH-WISE SWITCHER -->
@@ -207,6 +222,9 @@ MedHub.invoices = {
               ${monthUi.pills}
             </div>
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto;">
+              <button type="button" class="tab-pill ${this.unpaidOnly ? 'active' : ''}" id="btn-bill-unpaid-toggle" style="${unpaidCount > 0 && !this.unpaidOnly ? 'border-color:#fca5a5;color:#b91c1c;background:#fff5f5;' : ''}" title="Show only Unpaid & Partial Bills in selected month">
+                ⚠️ Unpaid (<span id="bill-filter-unpaid-count">${unpaidCount}</span>)
+              </button>
               <select id="bill-month-select" class="input-inline" style="min-width: 190px; font-weight: 700; padding: 6px 10px; border-radius: 8px;">
                 ${monthUi.selectOpts}
               </select>
@@ -255,6 +273,9 @@ MedHub.invoices = {
     const selMonth = this._resolveSelectedMonth();
     if (selMonth && selMonth !== "ALL") {
       list = list.filter(b => this._getBillMonthKey(b) === selMonth);
+    }
+    if (this.unpaidOnly) {
+      list = list.filter(b => !b?.is_cancelled && this._getBillDueAmount(b) > 0.01);
     }
     if (this.searchFilter.trim().length > 0) {
       const q = this.searchFilter.trim().toLowerCase();
@@ -368,14 +389,16 @@ MedHub.invoices = {
   },
 
   updateStatsAndTable() {
-    const scopedList = this.selectedMonth === "ALL"
+    const selMonth = this._resolveSelectedMonth();
+    const scopedList = selMonth === "ALL"
       ? this.billsList
-      : this.billsList.filter(b => this._getBillMonthKey(b) === this.selectedMonth);
+      : this.billsList.filter(b => this._getBillMonthKey(b) === selMonth);
     const activeBills = scopedList.filter(b => !b?.is_cancelled);
     const totalBills = activeBills.length;
     const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
-    const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
-    const scopeLabel = this.selectedMonth === "ALL" ? "All months combined" : this._formatMonthLabel(this.selectedMonth, false);
+    const totalDue = activeBills.reduce((sum, b) => sum + this._getBillDueAmount(b), 0);
+    const unpaidCount = activeBills.filter(b => this._getBillDueAmount(b) > 0.01).length;
+    const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
 
     const cEl = document.getElementById("bills-kpi-count");
     const cNote = document.getElementById("bills-kpi-count-note");
@@ -383,6 +406,11 @@ MedHub.invoices = {
     const sNote = document.getElementById("bills-kpi-sales-note");
     const dEl = document.getElementById("bills-kpi-due");
     const dCard = document.getElementById("bills-kpi-due-card");
+    const uEl = document.getElementById("bills-kpi-unpaid-count");
+    const uNote = document.getElementById("bills-kpi-unpaid-note");
+    const uCard = document.getElementById("bills-kpi-unpaid-card");
+    const uToggleBtn = document.getElementById("btn-bill-unpaid-toggle");
+    const uToggleCount = document.getElementById("bill-filter-unpaid-count");
     if (cEl) cEl.innerText = totalBills;
     if (cNote) cNote.innerText = scopeLabel;
     if (sEl) sEl.innerText = MedHub.rupee(totalSales);
@@ -391,6 +419,34 @@ MedHub.invoices = {
     if (dCard) {
       if (totalDue > 0) dCard.classList.add("stat-out");
       else dCard.classList.remove("stat-out");
+    }
+    if (uEl) {
+      uEl.innerText = unpaidCount;
+      if (uEl.style) uEl.style.color = unpaidCount > 0 ? "#dc2626" : "#16a34a";
+    }
+    if (uNote) {
+      uNote.innerText = unpaidCount > 0
+        ? `${scopeLabel} • ${this.unpaidOnly ? "Showing unpaid only (Click to show all)" : "Click to view unpaid bills"}`
+        : `All bills paid in ${scopeLabel}`;
+    }
+    if (uCard) {
+      uCard.classList?.toggle("stat-out", unpaidCount > 0);
+      uCard.classList?.toggle("active-filter", Boolean(this.unpaidOnly));
+    }
+    if (uToggleCount) uToggleCount.innerText = unpaidCount;
+    if (uToggleBtn) {
+      uToggleBtn.classList?.toggle("active", Boolean(this.unpaidOnly));
+      if (uToggleBtn.style) {
+        if (unpaidCount > 0 && !this.unpaidOnly) {
+          uToggleBtn.style.borderColor = "#fca5a5";
+          uToggleBtn.style.color = "#b91c1c";
+          uToggleBtn.style.background = "#fff5f5";
+        } else {
+          uToggleBtn.style.borderColor = "";
+          uToggleBtn.style.color = "";
+          uToggleBtn.style.background = "";
+        }
+      }
     }
 
     const monthUi = this._buildMonthControlsHtml();
@@ -421,6 +477,13 @@ MedHub.invoices = {
     container.querySelector("#bill-month-select")?.addEventListener("change", (e) => {
       applyMonthSelection(e.target.value);
     });
+
+    const toggleUnpaidFilter = () => {
+      self.unpaidOnly = !self.unpaidOnly;
+      self.updateStatsAndTable();
+    };
+    container.querySelector("#bills-kpi-unpaid-card")?.addEventListener("click", toggleUnpaidFilter);
+    container.querySelector("#btn-bill-unpaid-toggle")?.addEventListener("click", toggleUnpaidFilter);
 
     container.querySelector("#btn-refresh-bills")?.addEventListener("click", async () => {
       MedHub.api.invalidateCache("bills:");
