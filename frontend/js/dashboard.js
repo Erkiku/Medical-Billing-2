@@ -7,6 +7,8 @@ window.MedHub = window.MedHub || {};
 MedHub.dashboard = {
   _posterPoolCache: null,
   _activePoster: null,
+  _posterInterval: null,
+  _POSTER_INTERVAL_MS: 60000,
 
   _posterTopics: [
     {
@@ -173,7 +175,7 @@ MedHub.dashboard = {
       if (badgeEl) badgeEl.textContent = `${t.tag} • ${p.license || "CC0 Free"}`;
       if (headlineEl) headlineEl.textContent = t.headline;
       if (subEl) subEl.textContent = t.subtext;
-      if (creditEl) creditEl.textContent = `${p.source || "Openverse CC0"} • Changes on every refresh`;
+      if (creditEl) creditEl.textContent = `${p.source || "Openverse CC0"} • Auto-changes every 1 min & on refresh`;
     };
 
     if (imgEl && poster.url) {
@@ -406,10 +408,7 @@ MedHub.dashboard = {
             <h3 class="dash-poster-headline" id="dash-poster-headline">${initTopic.headline}</h3>
             <p class="dash-poster-sub" id="dash-poster-sub">${initTopic.subtext}</p>
             <div class="dash-poster-footer">
-              <span class="dash-poster-credit" id="dash-poster-credit">${initialPoster?.source || "Openverse CC0 Live"} • Changes on every refresh</span>
-              <button type="button" class="dash-poster-next-btn" id="btn-dash-next-poster" title="Load another real-time free CC0 poster">
-                ↻ Next Poster
-              </button>
+              <span class="dash-poster-credit" id="dash-poster-credit">${initialPoster?.source || "Openverse CC0 Live"} • Auto-changes every 1 min &amp; on refresh</span>
             </div>
           </div>
         </div>
@@ -504,19 +503,33 @@ MedHub.dashboard = {
       MedHub.router.navigate("billing");
     });
     const loadNextLivePoster = async (forceFresh = false) => {
-      const btn = container.querySelector("#btn-dash-next-poster");
-      if (btn) { btn.disabled = true; btn.textContent = "Loading..."; }
       const livePoster = await this._fetchLiveFreePoster(forceFresh);
       const chosen = livePoster || this._pickNextFromList(this._fallbackLocalPosters);
       if (chosen) {
         this._activePoster = chosen;
         this._applyPosterToDom(container, chosen);
       }
-      if (btn) { btn.disabled = false; btn.textContent = "↻ Next Poster"; }
     };
-    container.querySelector("#btn-dash-next-poster")?.addEventListener("click", () => loadNextLivePoster(true));
     // Fetch fresh real-time Openverse CC0 non-copyright image on every Dashboard render/refresh
     loadNextLivePoster(false);
+    // Auto-rotate poster every 1 minute while Dashboard is active
+    if (this._posterInterval && typeof clearInterval === "function") {
+      try { clearInterval(this._posterInterval); } catch (e) {}
+      this._posterInterval = null;
+    }
+    if (typeof setInterval === "function") {
+      this._posterInterval = setInterval(() => {
+        if (typeof document !== "undefined" && !document.getElementById("dash-poster-section")) {
+          if (typeof clearInterval === "function") clearInterval(this._posterInterval);
+          this._posterInterval = null;
+          return;
+        }
+        loadNextLivePoster(false);
+      }, this._POSTER_INTERVAL_MS);
+      if (this._posterInterval && typeof this._posterInterval.unref === "function") {
+        this._posterInterval.unref();
+      }
+    }
     container.querySelector("#link-all-invoices")?.addEventListener("click", () => {
       MedHub.router.navigate("invoices");
     });
