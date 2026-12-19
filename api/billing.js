@@ -17,15 +17,17 @@ async function upsertCustomer(ctx, billData) {
   );
   const existing = Array.isArray(qRes.data) && qRes.data[0];
   if (existing && existing.id) {
-    if (name || address) {
+    if ((name && name !== "Walk-in Customer") || address) {
       const upd = {};
-      if (name) upd.name = name;
+      if (name && name !== "Walk-in Customer") upd.name = name;
       if (address) upd.address = address;
-      ctx.sbFetch("customers", {
-        method: "PATCH",
-        params: { id: `eq.${existing.id}` },
-        body: upd
-      }).catch(() => {});
+      if (Object.keys(upd).length) {
+        ctx.sbFetch("customers", {
+          method: "PATCH",
+          params: { id: `eq.${existing.id}` },
+          body: upd
+        }).catch(() => {});
+      }
     }
     return existing.id;
   }

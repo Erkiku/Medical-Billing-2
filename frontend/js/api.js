@@ -3723,11 +3723,26 @@ MedHub.api = {
       .replace(/\n?<!--medhub_sret:[A-Za-z0-9+/=_-]+-->/gi, "")
       .replace(/\n?<!--medhub_items:[A-Za-z0-9+/=_-]+-->/gi, "")
       .trim();
+    const pickNonWalkIn = (...vals) => {
+      for (const v of vals) {
+        const s = String(v || "").trim();
+        if (s && s !== "Walk-in Customer") return s;
+      }
+      return "";
+    };
+    const resolvedCustName = pickNonWalkIn(
+      b.customer_name,
+      meta?.customer_name,
+      salesReturnMeta?.customer_name,
+      b.customers?.name
+    ) || "Walk-in Customer";
+    const resolvedCustMobile = b.customer_mobile || meta?.customer_mobile || salesReturnMeta?.customer_mobile || b.customers?.mobile || "";
+    const resolvedAddress = b.patient_address || meta?.patient_address || salesReturnMeta?.patient_address || b.customers?.address || "";
     return {
       ...b,
-      customer_name: b.customer_name || b.customers?.name || meta?.customer_name || "Walk-in Customer",
-      customer_mobile: b.customer_mobile || b.customers?.mobile || meta?.customer_mobile || "",
-      patient_address: b.patient_address || b.customers?.address || meta?.patient_address || "",
+      customer_name: resolvedCustName,
+      customer_mobile: resolvedCustMobile,
+      patient_address: resolvedAddress,
       doctor_phone: b.doctor_phone || b.doctor_mobile || meta?.doctor_phone || docPhoneFromNotes || "",
       payment_mode: b.payment_mode || meta?.payment_mode || "CASH",
       sales_return_meta: salesReturnMeta || null,
@@ -3736,12 +3751,42 @@ MedHub.api = {
     };
   },
 
+  _reconcileReturnSourceBills(billsList) {
+    if (!Array.isArray(billsList) || !billsList.length) return billsList;
+    const byNo = new Map();
+    for (const b of billsList) {
+      if (b && b.bill_no !== undefined && b.bill_no !== null) {
+        byNo.set(String(b.bill_no), b);
+      }
+    }
+    return billsList.map(b => {
+      if (!b) return b;
+      const curName = String(b.customer_name || "").trim();
+      if (curName && curName !== "Walk-in Customer") return b;
+      let revNo = b.sales_return_meta?.replaced_by_bill_no;
+      if (!revNo && typeof b.cancel_reason === "string") {
+        const m = b.cancel_reason.match(/Revised\s+Bill\s+#?(\d+)/i);
+        if (m && m[1]) revNo = m[1];
+      }
+      const revBill = revNo ? byNo.get(String(revNo)) : null;
+      if (revBill && revBill.customer_name && revBill.customer_name !== "Walk-in Customer") {
+        return {
+          ...b,
+          customer_name: revBill.customer_name,
+          customer_mobile: b.customer_mobile || revBill.customer_mobile || "",
+          patient_address: b.patient_address || revBill.patient_address || ""
+        };
+      }
+      return b;
+    });
+  },
+
   async getBills() {
     const storeId = this.getActiveStoreId();
     return await this._cachedFetch(`bills:${storeId || "default"}`, 60000, async () => {
       const mwRes = await this._callMiddleware("invoices", "GET");
       if (mwRes && Array.isArray(mwRes.bills)) {
-        const mapped = mwRes.bills.map(b => this._unpackBillMeta(b));
+        const mapped = this._reconcileReturnSourceBills(mwRes.bills.map(b => this._unpackBillMeta(b)));
         this._saveLocalBills(mapped);
         return mapped;
       }
@@ -3790,14 +3835,16 @@ MedHub.api = {
               const k = String(row?.id || row?.bill_no || dedup.size);
               if (!dedup.has(k)) dedup.set(k, row);
             });
-            const mapped = Array.from(dedup.values())
-              .map(b => this._unpackBillMeta(b))
-              .sort((a, b) => {
-                const ta = new Date(a.bill_date || a.created_at || 0).getTime() || 0;
-                const tb = new Date(b.bill_date || b.created_at || 0).getTime() || 0;
-                if (tb !== ta) return tb - ta;
-                return (Number(b.bill_no) || 0) - (Number(a.bill_no) || 0);
-              });
+            const mapped = this._reconcileReturnSourceBills(
+              Array.from(dedup.values())
+                .map(b => this._unpackBillMeta(b))
+                .sort((a, b) => {
+                  const ta = new Date(a.bill_date || a.created_at || 0).getTime() || 0;
+                  const tb = new Date(b.bill_date || b.created_at || 0).getTime() || 0;
+                  if (tb !== ta) return tb - ta;
+                  return (Number(b.bill_no) || 0) - (Number(a.bill_no) || 0);
+                })
+            );
             this._saveLocalBills(mapped);
             return mapped;
           }
@@ -3805,7 +3852,7 @@ MedHub.api = {
           MedHub.safeWarn && MedHub.safeWarn("Bills query fallback:");
         }
       }
-      return this._getLocalBills().map(b => this._unpackBillMeta(b));
+      return this._reconcileReturnSourceBills(this._getLocalBills().map(b => this._unpackBillMeta(b)));
     });
   },
 
@@ -3819,11 +3866,13 @@ MedHub.api = {
     const custCacheKey = `${storeId || "default"}:${mobile}`;
     const cachedCustId = this._customerByMobileCache.get(custCacheKey);
     if (cachedCustId) {
-      if (name || address) {
+      if ((name && name !== "Walk-in Customer") || address) {
         const upd = {};
-        if (name) upd.name = name;
+        if (name && name !== "Walk-in Customer") upd.name = name;
         if (address) upd.address = address;
-        Promise.resolve(MedHub.supabaseClient.from("customers").update(upd).eq("id", cachedCustId)).catch(() => {});
+        if (Object.keys(upd).length) {
+          Promise.resolve(MedHub.supabaseClient.from("customers").update(upd).eq("id", cachedCustId)).catch(() => {});
+        }
       }
       return cachedCustId;
     }
@@ -3840,12 +3889,14 @@ MedHub.api = {
 
       if (cust && cust.id) {
         this._customerByMobileCache.set(custCacheKey, cust.id);
-        if (name || address) {
+        if ((name && name !== "Walk-in Customer") || address) {
           const upd = {};
-          if (name) upd.name = name;
+          if (name && name !== "Walk-in Customer") upd.name = name;
           if (address) upd.address = address;
           // Non-blocking background refresh of customer metadata so bill insert isn't delayed
-          Promise.resolve(MedHub.supabaseClient.from("customers").update(upd).eq("id", cust.id)).catch(() => {});
+          if (Object.keys(upd).length) {
+            Promise.resolve(MedHub.supabaseClient.from("customers").update(upd).eq("id", cust.id)).catch(() => {});
+          }
         }
         return cust.id;
       }
@@ -4533,10 +4584,18 @@ MedHub.api = {
     }));
 
     // 2. Generate New Revised Bill (with kept items, or ₹0 Return Credit Receipt if 100% returned)
+    const origCustName = String(origBill.customer_name || "").trim() || "Walk-in Customer";
+    const origCustMobile = String(origBill.customer_mobile || "").trim();
+    const origAddress = String(origBill.patient_address || "").trim();
+    const origDocPhone = String(origBill.doctor_phone || "").trim();
+    const origPayMode = String(origBill.payment_mode || "CASH").toUpperCase();
     const revNotesBase = String(returnPayload.notes || origBill.notes || "").trim();
     const newBillMeta = {
       returned_from_bill_no: origBill.bill_no,
       is_return_revision: true,
+      customer_name: origCustName,
+      customer_mobile: origCustMobile,
+      patient_address: origAddress,
       returned_items: retItemsMeta,
       total_return_qty: totalReturnQty,
       return_amount: returnAmount,
@@ -4548,18 +4607,18 @@ MedHub.api = {
     let newBill = null;
     if (keptItems.length > 0) {
       newBill = await this.createBill({
-        customer_name: origBill.customer_name || "Walk-in Customer",
-        customer_mobile: origBill.customer_mobile || "",
-        patient_address: origBill.patient_address || "",
+        customer_name: origCustName,
+        customer_mobile: origCustMobile,
+        patient_address: origAddress,
         doctor_name: origBill.doctor_name || "",
-        doctor_phone: origBill.doctor_phone || "",
+        doctor_phone: origDocPhone,
         doctor_hospital: origBill.doctor_hospital || "",
         subtotal: Number(returnPayload.subtotal || 0),
         discount: Number(returnPayload.discount || 0),
         gst_amount: Number(returnPayload.gstAmount || 0),
         grand_total: Number(returnPayload.grandTotal || 0),
         paid_amount: Number(returnPayload.paidAmount || 0),
-        payment_mode: origBill.payment_mode || "CASH",
+        payment_mode: origPayMode,
         notes: revNotesBase,
         sales_return_meta: newBillMeta,
         items: keptItems
@@ -4569,11 +4628,11 @@ MedHub.api = {
         id: "ret-" + Date.now(),
         bill_no: origBill.bill_no,
         bill_date: new Date().toISOString(),
-        customer_name: origBill.customer_name || "Walk-in Customer",
-        customer_mobile: origBill.customer_mobile || "",
-        patient_address: origBill.patient_address || "",
+        customer_name: origCustName,
+        customer_mobile: origCustMobile,
+        patient_address: origAddress,
         doctor_name: origBill.doctor_name || "",
-        doctor_phone: origBill.doctor_phone || "",
+        doctor_phone: origDocPhone,
         subtotal: 0,
         discount: 0,
         gst_amount: 0,
@@ -4581,18 +4640,21 @@ MedHub.api = {
         paid_amount: 0,
         due_amount: 0,
         payment_status: "RETURNED",
-        payment_mode: origBill.payment_mode || "CASH",
+        payment_mode: origPayMode,
         notes: revNotesBase,
         sales_return_meta: newBillMeta,
         items: []
       };
     }
 
-    // 3. Supersede original bill & embed return source metadata for live Stock & Dashboard tracking
+    // 3. Supersede original bill & preserve full patient/item metadata + return source metadata in Supabase
     const origReturnMeta = {
       is_return_source: true,
       returned_at: new Date().toISOString(),
       replaced_by_bill_no: keptItems.length > 0 ? newBill.bill_no : null,
+      customer_name: origCustName,
+      customer_mobile: origCustMobile,
+      patient_address: origAddress,
       returned_items: retItemsMeta,
       total_return_qty: totalReturnQty,
       return_amount: returnAmount,
@@ -4603,7 +4665,18 @@ MedHub.api = {
       ? `Sales Return -> Revised Bill #${newBill.bill_no}`
       : `Full Sales Return (Refund ${MedHub.rupee ? MedHub.rupee(refundAmount) : refundAmount})`;
 
-    const origPackedNotes = this._packNotesWithDocPhone(origBill.notes || "", origBill.doctor_phone, origReturnMeta);
+    const origItemsCopy = Array.isArray(origBill.items) ? origBill.items.map(it => ({ ...it })) : [];
+    const origPackedNotes = JSON.stringify({
+      __medhub_bill_meta: true,
+      customer_name: origCustName,
+      customer_mobile: origCustMobile,
+      patient_address: origAddress,
+      doctor_phone: origDocPhone,
+      payment_mode: origPayMode,
+      sales_return_meta: origReturnMeta,
+      user_notes: origBill.notes || "",
+      items: origItemsCopy
+    });
     if (MedHub.supabaseClient && this._isUuid(String(origId))) {
       try {
         await MedHub.supabaseClient
@@ -4622,6 +4695,9 @@ MedHub.api = {
     if (oIdx >= 0) {
       billsList[oIdx] = {
         ...billsList[oIdx],
+        customer_name: origCustName,
+        customer_mobile: origCustMobile,
+        patient_address: origAddress,
         is_cancelled: true,
         cancel_reason: cancelReason,
         sales_return_meta: origReturnMeta
@@ -4653,6 +4729,7 @@ MedHub.api = {
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const items = Array.isArray(billData.items) ? billData.items : [];
     const safeCustName = String(billData.customer_name || "").trim() || "Walk-in Customer";
+    const existingLocalForMetaPre = this._getLocalBills().find(b => String(b.id) === String(billIdOrNo) || String(b.bill_no) === String(billIdOrNo));
     const billMetaJson = JSON.stringify({
       __medhub_bill_meta: true,
       customer_name: safeCustName,
@@ -4660,6 +4737,7 @@ MedHub.api = {
       patient_address: billData.patient_address || "",
       doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
+      sales_return_meta: billData.sales_return_meta || existingLocalForMetaPre?.sales_return_meta || null,
       user_notes: billData.notes || "",
       items
     });
