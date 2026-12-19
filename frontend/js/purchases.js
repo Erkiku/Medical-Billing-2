@@ -9,6 +9,313 @@ MedHub.purchases = {
   purchasesList: [],
   medicinesList: [],
   suppliersList: [],
+  selectedMonth: "",
+  _userPickedMonth: false,
+
+  _getCurrentMonthKey() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    return `${y}-${m}`;
+  },
+
+  _getPurchaseMonthKey(p) {
+    const raw = p?.purchase_date || p?.created_at || "";
+    const s = String(raw || "").trim();
+    if (!s) return "unknown";
+    if (/^\d{4}-\d{2}(?:-\d{2})?$/.test(s)) return s.slice(0, 7);
+    const dt = new Date(s);
+    if (isNaN(dt.getTime())) return "unknown";
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+  },
+
+  _formatMonthLabel(key, short = false) {
+    if (!key || key === "unknown") return "Other / Undated";
+    const match = String(key).match(/^(\d{4})-(\d{2})$/);
+    if (!match) return String(key);
+    const d = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+    if (isNaN(d.getTime())) return String(key);
+    return d.toLocaleDateString("en-IN", { month: short ? "short" : "long", year: "numeric" });
+  },
+
+  _getMonthBuckets(list = this.purchasesList) {
+    const map = new Map();
+    for (const p of (list || [])) {
+      const k = this._getPurchaseMonthKey(p);
+      if (!map.has(k)) {
+        map.set(k, {
+          key: k,
+          label: this._formatMonthLabel(k, false),
+          shortLabel: this._formatMonthLabel(k, true),
+          totalCount: 0,
+          totalAmount: 0,
+          paidAmount: 0,
+          unpaidAmount: 0,
+          paidCount: 0,
+          unpaidCount: 0
+        });
+      }
+      const bk = map.get(k);
+      const total = Math.max(0, Number(p.total_amount) || 0);
+      const rawPaid = (p.paid_amount !== undefined && p.paid_amount !== null)
+        ? Number(p.paid_amount)
+        : (String(p.status || "").toUpperCase().includes("DUE") ? 0 : total);
+      const paid = Math.max(0, Math.min(total, Number(rawPaid) || 0));
+      const dues = Math.max(0, Number((total - paid).toFixed(2)));
+      bk.totalCount += 1;
+      bk.totalAmount = Number((bk.totalAmount + total).toFixed(2));
+      bk.paidAmount = Number((bk.paidAmount + paid).toFixed(2));
+      bk.unpaidAmount = Number((bk.unpaidAmount + dues).toFixed(2));
+      if (dues <= 0.01) bk.paidCount += 1;
+      else bk.unpaidCount += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.key === "unknown") return 1;
+      if (b.key === "unknown") return -1;
+      return b.key.localeCompare(a.key);
+    });
+  },
+
+  _resolveSelectedMonth(buckets = null) {
+    const curKey = this._getCurrentMonthKey();
+    const list = Array.isArray(buckets) ? buckets : this._getMonthBuckets(this.purchasesList);
+    if (!this._userPickedMonth) {
+      if (!list.length || list.some(bk => bk.key === curKey)) {
+        this.selectedMonth = curKey;
+      } else {
+        this.selectedMonth = list[0].key;
+      }
+    }
+    if (!this.selectedMonth) this.selectedMonth = curKey;
+    return this.selectedMonth;
+  },
+
+  _computeScopedSummary(scopedList = []) {
+    let totalOrders = 0;
+    let totalAmount = 0;
+    let totalPaid = 0;
+    let totalUnpaid = 0;
+    let paidCount = 0;
+    let unpaidCount = 0;
+    for (const p of (scopedList || [])) {
+      totalOrders += 1;
+      const total = Math.max(0, Number(p.total_amount) || 0);
+      const rawPaid = (p.paid_amount !== undefined && p.paid_amount !== null)
+        ? Number(p.paid_amount)
+        : (String(p.status || "").toUpperCase().includes("DUE") ? 0 : total);
+      const paid = Math.max(0, Math.min(total, Number(rawPaid) || 0));
+      const dues = Math.max(0, Number((total - paid).toFixed(2)));
+      totalAmount = Number((totalAmount + total).toFixed(2));
+      totalPaid = Number((totalPaid + paid).toFixed(2));
+      totalUnpaid = Number((totalUnpaid + dues).toFixed(2));
+      if (dues <= 0.01) paidCount += 1;
+      else unpaidCount += 1;
+    }
+    return { totalOrders, totalAmount, totalPaid, totalUnpaid, paidCount, unpaidCount };
+  },
+
+  _buildMonthControlsHtml() {
+    const curKey = this._getCurrentMonthKey();
+    const buckets = this._getMonthBuckets(this.purchasesList);
+    if (!buckets.some(bk => bk.key === curKey)) {
+      buckets.unshift({
+        key: curKey,
+        label: this._formatMonthLabel(curKey, false),
+        shortLabel: this._formatMonthLabel(curKey, true),
+        totalCount: 0,
+        totalAmount: 0,
+        paidAmount: 0,
+        unpaidAmount: 0,
+        paidCount: 0,
+        unpaidCount: 0
+      });
+    }
+    const selMonth = this._resolveSelectedMonth(buckets);
+    const allCount = (this.purchasesList || []).length;
+    const pills = `
+      ${buckets.map(bk => `
+        <button type="button" class="tab-pill ${selMonth === bk.key ? "active" : ""}" data-month="${bk.key}">
+          ${bk.key === curKey ? `📅 ${bk.shortLabel}` : bk.shortLabel} (${bk.totalCount})
+        </button>
+      `).join("")}
+      <button type="button" class="tab-pill ${selMonth === "ALL" ? "active" : ""}" data-month="ALL">
+        All Months (${allCount})
+      </button>
+    `;
+    const selectOpts = `
+      ${buckets.map(bk => `
+        <option value="${bk.key}" ${selMonth === bk.key ? "selected" : ""}>
+          ${bk.label}${bk.key === curKey ? " (Current)" : ""} (${bk.totalCount} orders)
+        </option>
+      `).join("")}
+      <option value="ALL" ${selMonth === "ALL" ? "selected" : ""}>All Months (${allCount})</option>
+    `;
+    return { pills, selectOpts, buckets, selMonth };
+  },
+
+  getFilteredPurchases() {
+    const buckets = this._getMonthBuckets(this.purchasesList);
+    const selMonth = this._resolveSelectedMonth(buckets);
+    let list = Array.isArray(this.purchasesList) ? [...this.purchasesList] : [];
+    if (selMonth && selMonth !== "ALL") {
+      list = list.filter(p => this._getPurchaseMonthKey(p) === selMonth);
+    }
+    list.sort((a, b) => {
+      const ka = this._getPurchaseMonthKey(a);
+      const kb = this._getPurchaseMonthKey(b);
+      if (ka !== kb) {
+        if (ka === "unknown") return 1;
+        if (kb === "unknown") return -1;
+        return kb.localeCompare(ka);
+      }
+      const ta = new Date(a.purchase_date || a.created_at || 0).getTime() || 0;
+      const tb = new Date(b.purchase_date || b.created_at || 0).getTime() || 0;
+      return tb - ta;
+    });
+    return list;
+  },
+
+  _renderPurchaseKpiArea(canEdit, lockActive, selMonth) {
+    if (lockActive && !canEdit) {
+      return `
+        <div class="card" id="pur-kpi-locked-card" style="margin-top: 16px; padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(90deg, #fff7ed 0%, #fefce8 100%); border: 1.5px dashed #f59e0b;">
+          <div>
+            <div style="font-weight: 800; color: #92400e; font-size: 14px;">🔒 Monthly Purchase Summary Locked</div>
+            <div style="font-size: 12.5px; color: #78350f; margin-top: 2px;">Total Inward Orders, Total Stock Purchased (₹), Paid &amp; Unpaid Dues sirf Security Password enter karne par dikhenge.</div>
+          </div>
+          <button type="button" class="btn-unlock-edit" id="btn-unlock-pur-kpi">🔒 Enter Security Password</button>
+        </div>
+      `;
+    }
+    const scoped = this.getFilteredPurchases();
+    const sum = this._computeScopedSummary(scoped);
+    const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
+    return `
+      <div class="stats-grid" id="pur-kpi-grid" style="margin-top: 16px;">
+        <div class="stat-card">
+          <span class="stat-label">Total Inward Orders</span>
+          <span class="stat-value" id="pur-kpi-orders">${sum.totalOrders}</span>
+          <span class="stat-note">${scopeLabel}</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total Stock Purchased</span>
+          <span class="stat-value" id="pur-kpi-total">${MedHub.rupee(sum.totalAmount)}</span>
+          <span class="stat-note">${scopeLabel} procurement</span>
+        </div>
+        <div class="stat-card stat-income">
+          <span class="stat-label">Paid (${selMonth === "ALL" ? "All" : this._formatMonthLabel(selMonth, true)})</span>
+          <span class="stat-value" id="pur-kpi-paid">${MedHub.rupee(sum.totalPaid)}</span>
+          <span class="stat-note">${sum.paidCount} fully paid order${sum.paidCount === 1 ? "" : "s"}</span>
+        </div>
+        <div class="stat-card ${sum.totalUnpaid > 0 ? "stat-out" : ""}">
+          <span class="stat-label">Unpaid / Dues (${selMonth === "ALL" ? "All" : this._formatMonthLabel(selMonth, true)})</span>
+          <span class="stat-value" id="pur-kpi-unpaid" style="${sum.totalUnpaid > 0 ? "color:#dc2626;" : ""}">${MedHub.rupee(sum.totalUnpaid)}</span>
+          <span class="stat-note">${sum.unpaidCount} unpaid/partial order${sum.unpaidCount === 1 ? "" : "s"}</span>
+        </div>
+      </div>
+    `;
+  },
+
+  _renderPurchaseRows(canEdit) {
+    const filtered = this.getFilteredPurchases();
+    if (!filtered.length) {
+      return `<tr><td colspan="${canEdit ? 9 : 7}" class="table-empty">Iss month me koi purchase record nahi hai — upar se doosra month select karein ya "Record New Purchase" par click karein.</td></tr>`;
+    }
+    const bucketMap = new Map();
+    this._getMonthBuckets(filtered).forEach(bk => bucketMap.set(bk.key, bk));
+    let lastMKey = null;
+
+    return filtered.map(p => {
+      const mKey = this._getPurchaseMonthKey(p);
+      let monthHdr = "";
+      if (mKey !== lastMKey) {
+        lastMKey = mKey;
+        const bk = bucketMap.get(mKey);
+        monthHdr = `
+          <tr class="pur-month-divider-row" data-month="${mKey}" style="background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%); border-top: 2px solid #cbd5e1;">
+            <td colspan="${canEdit ? 9 : 7}" style="padding: 8px 14px; font-weight: 800; color: #1e3a8a; font-size: 12.5px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span>📅 ${bk ? bk.label : this._formatMonthLabel(mKey, false)}</span>
+                ${canEdit && bk ? `
+                  <span style="font-size: 12px; color: #334155; font-weight: 700;">
+                    ${bk.totalCount} Orders • Purchased: ${MedHub.rupee(bk.totalAmount)} • Paid: <span style="color:#16a34a;">${MedHub.rupee(bk.paidAmount)}</span> • Unpaid: <span style="color:${bk.unpaidAmount > 0 ? '#dc2626' : '#334155'};">${MedHub.rupee(bk.unpaidAmount)}</span>
+                  </span>
+                ` : `<span style="font-size: 11.5px; color: #64748b; font-weight: 600;">${bk ? bk.totalCount : 0} inward bills (Unlock for financials)</span>`}
+              </div>
+            </td>
+          </tr>
+        `;
+      }
+      const hasItems = Array.isArray(p.items) && p.items.length > 0;
+      const total = Number(p.total_amount) || 0;
+      const paid = Number(p.paid_amount !== undefined ? p.paid_amount : p.total_amount) || 0;
+      const dues = Math.max(0, total - paid);
+      const isFullyPaid = dues === 0;
+      const statusClass = isFullyPaid ? "status-in" : (paid > 0 ? "status-low" : "status-out");
+      const displayStatus = p.status || (isFullyPaid ? "PAID" : (paid > 0 ? "PARTIAL DUE" : "DUE"));
+      return monthHdr + `
+        <tr>
+          <td><strong>${p.invoice_no || "INV-NEW"}</strong></td>
+          <td>${MedHub.formatDate(p.purchase_date)}</td>
+          <td>${p.supplier_name || "Pharma Distributor"}</td>
+          ${canEdit ? `
+            <td>
+              ${hasItems ? `
+                <div class="pur-items-cell">
+                  ${p.items.map(it => `
+                    <span class="pur-med-badge" title="Batch: ${it.batch_no || '—'} | Exp: ${MedHub.formatExpiry ? MedHub.formatExpiry(it.expiry_date) : it.expiry_date}">
+                      💊 <strong>${it.medicine_name || it.name}</strong> (${it.quantity}${Number(it.free_qty) > 0 ? ` + ${it.free_qty} free` : ""} ${it.pack_size || "packs"} @ ₹${Number(it.purchase_rate || 0).toFixed(2)})
+                    </span>
+                  `).join("")}
+                </div>
+              ` : `
+                <span style="color:#64748b;font-size:12px;">General Invoice (₹${total.toFixed(2)})</span>
+              `}
+            </td>
+          ` : ""}
+          <td><strong>${MedHub.rupee(total)}</strong></td>
+          ${canEdit ? `<td><span style="color:#1d4ed8;font-weight:700;">${MedHub.rupee(paid)}</span></td>` : ""}
+          <td>
+            ${dues > 0 
+              ? `<span style="color:#dc2626;font-weight:800;background:#fee2e2;padding:2px 8px;border-radius:4px;">${MedHub.rupee(dues)}</span>`
+              : `<span style="color:#16a34a;font-weight:700;">₹0.00</span>`
+            }
+          </td>
+          <td><span class="badge-status ${statusClass}">${displayStatus}</span></td>
+          <td class="cell-nowrap table-actions-cell">
+            <button type="button" class="btn-outline-sm btn-view-purchase-detail" data-id="${p.id || p.invoice_no}" title="View Details">
+              👁️ Details
+            </button>
+            ${canEdit ? `
+              <button type="button" class="btn-action-edit btn-edit-purchase" data-id="${p.id || p.invoice_no}" title="Edit Payment & Dues">
+                ✏️ Edit
+              </button>
+              <button type="button" class="btn-action-delete btn-delete-purchase" data-id="${p.id || p.invoice_no}" title="Delete Invoice">
+                🗑️
+              </button>
+            ` : ""}
+          </td>
+        </tr>
+      `;
+    }).join("");
+  },
+
+  _refreshPurchaseView() {
+    const lockActive = MedHub.api.isEditSecurityEnabled();
+    const canEdit = MedHub.api.canShowEditControls("purchases");
+    const monthUi = this._buildMonthControlsHtml();
+
+    const kpiWrap = document.getElementById("pur-kpi-section");
+    if (kpiWrap) kpiWrap.innerHTML = this._renderPurchaseKpiArea(canEdit, lockActive, monthUi.selMonth);
+
+    const tabsWrap = document.getElementById("pur-month-tabs-wrap");
+    if (tabsWrap) tabsWrap.innerHTML = monthUi.pills;
+    const selEl = document.getElementById("pur-month-select");
+    if (selEl) selEl.innerHTML = monthUi.selectOpts;
+
+    const tbody = document.getElementById("pur-table-tbody");
+    if (tbody) tbody.innerHTML = this._renderPurchaseRows(canEdit);
+  },
 
   async render(container) {
     const [purchases, suppliers, medicines] = await Promise.all([
@@ -20,17 +327,16 @@ MedHub.purchases = {
     this.suppliersList = suppliers;
     this.medicinesList = medicines;
 
-    const totalPurchases = this.purchasesList.length;
-    const totalAmount = this.purchasesList.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("purchases");
+    const monthUi = this._buildMonthControlsHtml();
 
     container.innerHTML = `
       <div class="purchases-page-wrap">
         <div class="page-header-flex">
           <div>
             <h2 class="page-title">Purchases & Inward Stock</h2>
-            <p class="page-subtitle">Record supplier purchase bills, view medicine-wise purchase amounts & auto-update stock batches</p>
+            <p class="page-subtitle">Record supplier purchase bills, track monthly Paid/Unpaid dues &amp; auto-update stock batches</p>
           </div>
           <div class="header-action-btns">
             <button type="button" class="btn-outline" id="btn-export-purchases">
@@ -38,10 +344,10 @@ MedHub.purchases = {
             </button>
             ${lockActive && !canEdit ? `
               <button type="button" class="btn-unlock-edit" id="btn-unlock-purchase-edit">
-                🔒 Unlock Edit Options
+                🔒 Unlock Details &amp; Stats
               </button>
             ` : (lockActive ? `
-              <button type="button" class="btn-lock-edit" id="btn-lock-purchase-edit" title="Hide and lock edit options">
+              <button type="button" class="btn-lock-edit" id="btn-lock-purchase-edit" title="Hide and lock details & monthly stats">
                 🔓 Lock Edit
               </button>
             ` : "")}
@@ -51,20 +357,24 @@ MedHub.purchases = {
           </div>
         </div>
 
-        <div class="stats-grid" style="margin-top: 16px;">
-          <div class="stat-card">
-            <span class="stat-label">Total Inward Orders</span>
-            <span class="stat-value">${totalPurchases}</span>
-            <span class="stat-note">Purchase invoices logged</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Total Stock Purchased</span>
-            <span class="stat-value">${MedHub.rupee(totalAmount)}</span>
-            <span class="stat-note">Procurement expenditure</span>
+        <div id="pur-kpi-section">
+          ${this._renderPurchaseKpiArea(canEdit, lockActive, monthUi.selMonth)}
+        </div>
+
+        <div class="card filter-bar-card" style="margin-top: 16px;">
+          <div class="filter-bar-flex" style="gap: 12px;">
+            <div class="tab-pills" id="pur-month-tabs-wrap" style="flex-wrap: wrap;">
+              ${monthUi.pills}
+            </div>
+            <div style="margin-left: auto;">
+              <select id="pur-month-select" class="input-inline" style="min-width: 195px; font-weight: 700; padding: 6px 10px; border-radius: 8px;">
+                ${monthUi.selectOpts}
+              </select>
+            </div>
           </div>
         </div>
 
-        <div class="card table-card" style="margin-top: 20px;">
+        <div class="card table-card" style="margin-top: 16px;">
           <div class="table-wrap">
             <table class="data-table" id="purchases-table">
               <thead>
@@ -80,60 +390,8 @@ MedHub.purchases = {
                   <th style="width: 185px; text-align: center;">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                ${this.purchasesList.length ? this.purchasesList.map(p => {
-                  const hasItems = Array.isArray(p.items) && p.items.length > 0;
-                  const total = Number(p.total_amount) || 0;
-                  const paid = Number(p.paid_amount !== undefined ? p.paid_amount : p.total_amount) || 0;
-                  const dues = Math.max(0, total - paid);
-                  const isFullyPaid = dues === 0;
-                  const statusClass = isFullyPaid ? "status-in" : (paid > 0 ? "status-low" : "status-out");
-                  const displayStatus = p.status || (isFullyPaid ? "PAID" : (paid > 0 ? "PARTIAL DUE" : "DUE"));
-                  return `
-                    <tr>
-                      <td><strong>${p.invoice_no || "INV-NEW"}</strong></td>
-                      <td>${MedHub.formatDate(p.purchase_date)}</td>
-                      <td>${p.supplier_name || "Pharma Distributor"}</td>
-                      ${canEdit ? `
-                        <td>
-                          ${hasItems ? `
-                            <div class="pur-items-cell">
-                              ${p.items.map(it => `
-                                <span class="pur-med-badge" title="Batch: ${it.batch_no || '—'} | Exp: ${MedHub.formatExpiry ? MedHub.formatExpiry(it.expiry_date) : it.expiry_date}">
-                                  💊 <strong>${it.medicine_name || it.name}</strong> (${it.quantity}${Number(it.free_qty) > 0 ? ` + ${it.free_qty} free` : ""} ${it.pack_size || "packs"} @ ₹${Number(it.purchase_rate || 0).toFixed(2)})
-                                </span>
-                              `).join("")}
-                            </div>
-                          ` : `
-                            <span style="color:#64748b;font-size:12px;">General Invoice (₹${total.toFixed(2)})</span>
-                          `}
-                        </td>
-                      ` : ""}
-                      <td><strong>${MedHub.rupee(total)}</strong></td>
-                      ${canEdit ? `<td><span style="color:#1d4ed8;font-weight:700;">${MedHub.rupee(paid)}</span></td>` : ""}
-                      <td>
-                        ${dues > 0 
-                          ? `<span style="color:#dc2626;font-weight:800;background:#fee2e2;padding:2px 8px;border-radius:4px;">${MedHub.rupee(dues)}</span>`
-                          : `<span style="color:#16a34a;font-weight:700;">₹0.00</span>`
-                        }
-                      </td>
-                      <td><span class="badge-status ${statusClass}">${displayStatus}</span></td>
-                      <td class="cell-nowrap table-actions-cell">
-                        <button type="button" class="btn-outline-sm btn-view-purchase-detail" data-id="${p.id || p.invoice_no}" title="View Details">
-                          👁️ Details
-                        </button>
-                        ${canEdit ? `
-                          <button type="button" class="btn-action-edit btn-edit-purchase" data-id="${p.id || p.invoice_no}" title="Edit Payment & Dues">
-                            ✏️ Edit
-                          </button>
-                          <button type="button" class="btn-action-delete btn-delete-purchase" data-id="${p.id || p.invoice_no}" title="Delete Invoice">
-                            🗑️
-                          </button>
-                        ` : ""}
-                      </td>
-                    </tr>
-                  `;
-                }).join("") : `<tr><td colspan="${canEdit ? 9 : 7}" class="table-empty">Koi purchase record nahi hai. "Record New Purchase" par click karein.</td></tr>`}
+              <tbody id="pur-table-tbody">
+                ${this._renderPurchaseRows(canEdit)}
               </tbody>
             </table>
           </div>
@@ -150,11 +408,29 @@ MedHub.purchases = {
   bindEvents(container) {
     const self = this;
 
+    const applyPurchaseMonth = (monthKey) => {
+      self._userPickedMonth = true;
+      self.selectedMonth = monthKey || self._getCurrentMonthKey();
+      self._refreshPurchaseView();
+    };
+
+    container.querySelector("#pur-month-tabs-wrap")?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab-pill[data-month]");
+      if (btn) applyPurchaseMonth(btn.dataset.month);
+    });
+
+    container.querySelector("#pur-month-select")?.addEventListener("change", (e) => {
+      applyPurchaseMonth(e.target.value);
+    });
+
     // Export Excel
     container.querySelector("#btn-export-purchases")?.addEventListener("click", () => {
       const unlocked = MedHub.api.canShowEditControls("purchases");
-      const data = self.purchasesList.map(p => {
+      const selMonth = self._resolveSelectedMonth();
+      const suffix = selMonth === "ALL" ? "All_Months" : selMonth;
+      const data = self.getFilteredPurchases().map(p => {
         const row = {
+          "Month": self._formatMonthLabel(self._getPurchaseMonthKey(p), true),
           "Invoice No": p.invoice_no,
           "Purchase Date": p.purchase_date,
           "Supplier Name": p.supplier_name,
@@ -169,7 +445,7 @@ MedHub.purchases = {
         }
         return row;
       });
-      MedHub.exportToExcel(data, "Purchases_Record", "Purchases");
+      MedHub.exportToExcel(data, `Purchases_Record_${suffix}`, "Purchases");
     });
 
     // Open New Purchase Modal (allowed directly even when Edit Lock is active)
@@ -177,10 +453,14 @@ MedHub.purchases = {
       self.openNewPurchaseModal();
     });
 
-    // Unlock / Lock Purchase Edit Options (scoped strictly to Purchases section)
-    container.querySelector("#btn-unlock-purchase-edit")?.addEventListener("click", async () => {
-      const ok = await MedHub.api.promptUnlockEditMode("Purchase Edit Options", "purchases");
+    // Unlock / Lock Purchase Edit Options & Monthly Summary (scoped strictly to Purchases section)
+    const handleUnlockPurchases = async () => {
+      const ok = await MedHub.api.promptUnlockEditMode("Purchase Details & Monthly Summary", "purchases");
       if (ok) self.render(container);
+    };
+    container.querySelector("#btn-unlock-purchase-edit")?.addEventListener("click", handleUnlockPurchases);
+    container.addEventListener("click", (e) => {
+      if (e.target.closest("#btn-unlock-pur-kpi")) handleUnlockPurchases();
     });
 
     container.querySelector("#btn-lock-purchase-edit")?.addEventListener("click", () => {
