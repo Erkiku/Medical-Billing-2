@@ -5,6 +5,203 @@
 window.MedHub = window.MedHub || {};
 
 MedHub.dashboard = {
+  _posterPoolCache: null,
+  _activePoster: null,
+
+  _posterTopics: [
+    {
+      query: "pharmacy medicine healthcare",
+      tag: "PHARMACY CARE • CC0",
+      headline: "Genuine Medicines, Safe Dispensing",
+      subtext: "Verified batches, expiry-tracked inventory & fast patient billing for trusted care."
+    },
+    {
+      query: "vitamins nutrition wellness",
+      tag: "DAILY WELLNESS • CC0",
+      headline: "Preventive Health & Immunity First",
+      subtext: "Daily hydration, balanced nutrition & authentic supplements keep families healthy."
+    },
+    {
+      query: "doctor stethoscope medical care",
+      tag: "HEALTH AWARENESS • CC0",
+      headline: "Right Dose, Right Time, Every Visit",
+      subtext: "Clear dosage guidance & Schedule H compliance ensure safe patient recovery."
+    },
+    {
+      query: "medical laboratory science",
+      tag: "QUALITY STANDARD • CC0",
+      headline: "Clean Storage & Batch Integrity",
+      subtext: "Proper temperature, FIFO batch rotation & strict quality checks on every strip."
+    },
+    {
+      query: "herbal natural health",
+      tag: "SEASONAL CARE • CC0",
+      headline: "Year-Round Care for Every Age",
+      subtext: "From pediatric syrups to senior wellness — dependable pharmacy support every day."
+    }
+  ],
+
+  _fallbackLocalPosters: [
+    { id: "loc-1", url: "images/pharmacist_hero.jpg", title: "Trusted Community Pharmacy Care", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 0 },
+    { id: "loc-2", url: "images/pharmacy_shelves.jpg", title: "Organized Stock & Batch Hygiene", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 3 },
+    { id: "loc-3", url: "images/pharmacy_store1.jpg", title: "Modern Retail Healthcare Counter", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 2 },
+    { id: "loc-4", url: "images/pharmacy_store2.jpg", title: "Patient-First Medicine Guidance", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 1 },
+    { id: "loc-5", url: "images/pharmacy_store3.jpg", title: "Clean & Reliable Dispensary", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 4 },
+    { id: "loc-6", url: "images/pharmacy_store4.jpg", title: "Authentic Formulations Always", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 0 },
+    { id: "loc-7", url: "images/pharmacist_drugstore.jpg", title: "Expert Pharmacist Support", license: "Royalty-Free Store Visual", source: "MedEduHub Studio", topicIdx: 2 }
+  ],
+
+  _getPosterHistory() {
+    try {
+      const raw = localStorage.getItem("medhub_dash_poster_seen") || "[]";
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  },
+
+  _markPosterSeen(id) {
+    if (!id) return;
+    try {
+      const prev = this._getPosterHistory().filter(x => x !== id);
+      prev.push(String(id));
+      localStorage.setItem("medhub_dash_poster_seen", JSON.stringify(prev.slice(-24)));
+      localStorage.setItem("medhub_dash_last_poster_id", String(id));
+    } catch (e) {}
+  },
+
+  _pickNextFromList(list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    let lastId = "";
+    try { lastId = localStorage.getItem("medhub_dash_last_poster_id") || ""; } catch (e) {}
+    const seen = new Set(this._getPosterHistory());
+    const unseen = list.filter(item => item && item.id !== lastId && !seen.has(item.id));
+    const pool = unseen.length ? unseen : list.filter(item => item && item.id !== lastId);
+    const source = pool.length ? pool : list;
+    return source[Math.floor(Math.random() * source.length)];
+  },
+
+  _loadCachedLivePool() {
+    try {
+      const raw = sessionStorage.getItem("medhub_openverse_cc0_pool");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.items) && parsed.items.length && (Date.now() - (parsed.ts || 0)) < 15 * 60 * 1000) {
+        return parsed.items;
+      }
+    } catch (e) {}
+    return null;
+  },
+
+  _saveCachedLivePool(items) {
+    try {
+      if (Array.isArray(items) && items.length) {
+        sessionStorage.setItem("medhub_openverse_cc0_pool", JSON.stringify({ ts: Date.now(), items: items.slice(0, 40) }));
+      }
+    } catch (e) {}
+  },
+
+  async _fetchLiveFreePoster(forceFreshTopic = false) {
+    if (typeof fetch !== "function") return null;
+    let pool = !forceFreshTopic ? this._loadCachedLivePool() : null;
+    let lastId = "";
+    try { lastId = localStorage.getItem("medhub_dash_last_poster_id") || ""; } catch (e) {}
+    const seen = new Set(this._getPosterHistory());
+
+    const unseenInCache = Array.isArray(pool) ? pool.filter(x => x.id !== lastId && !seen.has(x.id)) : [];
+    if (unseenInCache.length >= 1 && !forceFreshTopic) {
+      return this._pickNextFromList(unseenInCache);
+    }
+
+    let topicIdx = 0;
+    try {
+      const prevIdx = Number(localStorage.getItem("medhub_dash_topic_idx") || -1);
+      topicIdx = (prevIdx + 1) % this._posterTopics.length;
+      localStorage.setItem("medhub_dash_topic_idx", String(topicIdx));
+    } catch (e) {
+      topicIdx = Math.floor(Math.random() * this._posterTopics.length);
+    }
+    const topic = this._posterTopics[topicIdx] || this._posterTopics[0];
+    const randPage = 1 + Math.floor(Math.random() * 3);
+
+    // Keyless Openverse API v1 strictly filtered to CC0 / Public Domain (non-copyright)
+    const apiUrl = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(topic.query)}&license=cc0,pdm&mature=false&aspect_ratio=wide&page_size=20&page=${randPage}`;
+    try {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+      const resp = await fetch(apiUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) return Array.isArray(pool) && pool.length ? this._pickNextFromList(pool) : null;
+      const data = await resp.json();
+      const rawResults = Array.isArray(data?.results) ? data.results : [];
+      const mapped = rawResults
+        .filter(r => r && (r.url || r.thumbnail))
+        .map(r => ({
+          id: `ov-${r.id || r.url}`,
+          url: r.thumbnail || r.url,
+          fullUrl: r.url || r.thumbnail,
+          title: String(r.title || topic.headline).trim().slice(0, 72),
+          license: String(r.license || "cc0").toUpperCase() === "PDM" ? "Public Domain Mark (Free)" : "CC0 Free Public Domain",
+          source: r.creator ? `Openverse CC0 • ${String(r.creator).slice(0, 32)}` : "Openverse CC0 Live",
+          topicIdx
+        }));
+      if (mapped.length) {
+        const merged = [...mapped, ...(Array.isArray(pool) ? pool : [])].slice(0, 40);
+        this._saveCachedLivePool(merged);
+        return this._pickNextFromList(mapped);
+      }
+    } catch (e) {}
+    return Array.isArray(pool) && pool.length ? this._pickNextFromList(pool) : null;
+  },
+
+  _applyPosterToDom(container, poster) {
+    if (!container || !poster) return;
+    const topic = this._posterTopics[poster.topicIdx] || this._posterTopics[0];
+    const imgEl = container.querySelector("#dash-poster-img");
+    const badgeEl = container.querySelector("#dash-poster-badge");
+    const headlineEl = container.querySelector("#dash-poster-headline");
+    const subEl = container.querySelector("#dash-poster-sub");
+    const creditEl = container.querySelector("#dash-poster-credit");
+
+    const setBannerCopy = (p) => {
+      const t = this._posterTopics[p.topicIdx] || topic;
+      if (badgeEl) badgeEl.textContent = `${t.tag} • ${p.license || "CC0 Free"}`;
+      if (headlineEl) headlineEl.textContent = t.headline;
+      if (subEl) subEl.textContent = t.subtext;
+      if (creditEl) creditEl.textContent = `${p.source || "Openverse CC0"} • Changes on every refresh`;
+    };
+
+    if (imgEl && poster.url) {
+      const fallbackUrl = this._pickNextFromList(this._fallbackLocalPosters)?.url || "images/pharmacist_hero.jpg";
+      if (typeof Image === "function") {
+        const loader = new Image();
+        loader.onload = () => {
+          imgEl.style.opacity = "0.25";
+          imgEl.src = poster.url;
+          setBannerCopy(poster);
+          setTimeout(() => { imgEl.style.opacity = "1"; }, 40);
+          this._markPosterSeen(poster.id);
+        };
+        loader.onerror = () => {
+          if (poster.fullUrl && poster.fullUrl !== poster.url) {
+            imgEl.src = poster.fullUrl;
+          } else {
+            imgEl.src = fallbackUrl;
+          }
+        };
+        loader.src = poster.url;
+      } else {
+        imgEl.src = poster.url;
+        setBannerCopy(poster);
+        this._markPosterSeen(poster.id);
+      }
+    }
+  },
   computeStats(medicines = [], bills = [], refDate = new Date(), purchases = []) {
     const activeBills = (bills || []).filter(b => !b?.is_cancelled);
     const curY = refDate.getFullYear();
@@ -121,6 +318,15 @@ MedHub.dashboard = {
     const stats = this.computeStats(medicines, bills, new Date(), purchases);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("dashboard");
+    const store = MedHub.state?.store || {};
+    const storeTitle = String(store.store_name || "MEDI STORE").trim();
+
+    // Pick initial poster (cached real-time Openverse CC0 if available, otherwise local non-copyright fallback)
+    const cachedLivePool = this._loadCachedLivePool();
+    const initialPoster = this._pickNextFromList(cachedLivePool) || this._pickNextFromList(this._fallbackLocalPosters) || this._fallbackLocalPosters[0];
+    this._activePoster = initialPoster;
+    this._markPosterSeen(initialPoster?.id);
+    const initTopic = this._posterTopics[initialPoster?.topicIdx || 0] || this._posterTopics[0];
 
     container.innerHTML = `
       <div class="dashboard-wrap">
@@ -255,6 +461,26 @@ MedHub.dashboard = {
             </table>
           </div>
         </div>
+
+        <!-- LIVE FREE CC0 PHARMACY & HEALTH POSTER (CHANGES ON EVERY REFRESH) -->
+        <div class="dash-poster-card" id="dash-poster-section">
+          <img id="dash-poster-img" class="dash-poster-bg" src="${initialPoster?.url || 'images/pharmacist_hero.jpg'}" onerror="this.onerror=null;this.src='images/pharmacist_hero.jpg';" alt="Live Healthcare Poster" loading="lazy" />
+          <div class="dash-poster-overlay"></div>
+          <div class="dash-poster-content">
+            <div class="dash-poster-meta-row">
+              <span class="dash-poster-pill" id="dash-poster-badge">${initTopic.tag} • ${initialPoster?.license || "CC0 Free"}</span>
+              <span class="dash-poster-store-tag">${storeTitle}</span>
+            </div>
+            <h3 class="dash-poster-headline" id="dash-poster-headline">${initTopic.headline}</h3>
+            <p class="dash-poster-sub" id="dash-poster-sub">${initTopic.subtext}</p>
+            <div class="dash-poster-footer">
+              <span class="dash-poster-credit" id="dash-poster-credit">${initialPoster?.source || "Openverse CC0 Live"} • Changes on every refresh</span>
+              <button type="button" class="dash-poster-next-btn" id="btn-dash-next-poster" title="Load another real-time free CC0 poster">
+                ↻ Next Poster
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     `;
 
@@ -277,6 +503,20 @@ MedHub.dashboard = {
     container.querySelector("#btn-dash-pos")?.addEventListener("click", () => {
       MedHub.router.navigate("billing");
     });
+    const loadNextLivePoster = async (forceFresh = false) => {
+      const btn = container.querySelector("#btn-dash-next-poster");
+      if (btn) { btn.disabled = true; btn.textContent = "Loading..."; }
+      const livePoster = await this._fetchLiveFreePoster(forceFresh);
+      const chosen = livePoster || this._pickNextFromList(this._fallbackLocalPosters);
+      if (chosen) {
+        this._activePoster = chosen;
+        this._applyPosterToDom(container, chosen);
+      }
+      if (btn) { btn.disabled = false; btn.textContent = "↻ Next Poster"; }
+    };
+    container.querySelector("#btn-dash-next-poster")?.addEventListener("click", () => loadNextLivePoster(true));
+    // Fetch fresh real-time Openverse CC0 non-copyright image on every Dashboard render/refresh
+    loadNextLivePoster(false);
     container.querySelector("#link-all-invoices")?.addEventListener("click", () => {
       MedHub.router.navigate("invoices");
     });
