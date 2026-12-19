@@ -3747,17 +3747,53 @@ MedHub.api = {
             if (!storeId) return q;
             return storeId === 1 ? q.or("store_id.eq.1,store_id.is.null") : q.eq("store_id", storeId);
           };
-          const { data, error } = await this._queryByStoreScope((withStore) => {
-            let q = MedHub.supabaseClient
-              .from("bills")
-              .select("*, bill_items(*), customers(name, mobile, address)")
-              .order("bill_no", { ascending: false })
-              .limit(100);
-            return withStore ? applyStore(q) : q;
-          }, storeId, "bills");
+          const PAGE_SIZE = 1000;
+          const allRows = [];
+          let offset = 0;
+          let fetchErr = null;
+          let supportsPaging = null;
 
-          if (!error && Array.isArray(data)) {
-            const mapped = data.map(b => this._unpackBillMeta(b));
+          while (true) {
+            const { data, error } = await this._queryByStoreScope((withStore) => {
+              let q = MedHub.supabaseClient
+                .from("bills")
+                .select("*, bill_items(*), customers(name, mobile, address)")
+                .order("bill_date", { ascending: false });
+              if (withStore) q = applyStore(q);
+              if (typeof q.limit === "function") q = q.limit(PAGE_SIZE);
+              if (typeof q.offset === "function") {
+                supportsPaging = true;
+                q = q.offset(offset);
+              } else {
+                supportsPaging = false;
+              }
+              return q;
+            }, storeId, "bills");
+
+            if (error) {
+              fetchErr = error;
+              break;
+            }
+            const chunk = Array.isArray(data) ? data : [];
+            allRows.push(...chunk);
+            if (!supportsPaging || chunk.length < PAGE_SIZE || offset >= 10000) break;
+            offset += PAGE_SIZE;
+          }
+
+          if (!fetchErr && (allRows.length > 0 || offset === 0)) {
+            const dedup = new Map();
+            allRows.forEach(row => {
+              const k = String(row?.id || row?.bill_no || dedup.size);
+              if (!dedup.has(k)) dedup.set(k, row);
+            });
+            const mapped = Array.from(dedup.values())
+              .map(b => this._unpackBillMeta(b))
+              .sort((a, b) => {
+                const ta = new Date(a.bill_date || a.created_at || 0).getTime() || 0;
+                const tb = new Date(b.bill_date || b.created_at || 0).getTime() || 0;
+                if (tb !== ta) return tb - ta;
+                return (Number(b.bill_no) || 0) - (Number(a.bill_no) || 0);
+              });
             this._saveLocalBills(mapped);
             return mapped;
           }

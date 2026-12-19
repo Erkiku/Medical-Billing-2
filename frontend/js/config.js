@@ -234,6 +234,17 @@ MedHub._createFetchSupabaseClient = function (baseUrl, apiKey) {
         queryParams.push(["limit", String(n)]);
         return builder;
       },
+      offset(n) {
+        queryParams.push(["offset", String(n)]);
+        return builder;
+      },
+      range(from, to) {
+        const start = Math.max(0, Number(from) || 0);
+        const end = Math.max(start, Number(to) || start);
+        queryParams.push(["offset", String(start)]);
+        queryParams.push(["limit", String(end - start + 1)]);
+        return builder;
+      },
       single() {
         singleMode = "single";
         return exec();
@@ -547,7 +558,7 @@ MedHub.COPYRIGHT_TEXT = "© 2026 MediCare Pharma OS. All Rights Reserved.";
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261204h" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261204i" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -909,7 +920,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261204h";
+    return "images/sagar-print-logo.png?v=20261204i";
   }
   return "";
 };

@@ -13,12 +13,12 @@ module.exports = withSectionMiddleware("dashboard", { methods: ["GET"] }, async 
     ),
     ctx.sbQueryByStore(
       "bills",
-      { select: "id,bill_no,bill_date,grand_total,paid_amount,due_amount,payment_status,payment_mode,is_cancelled,customer_name,notes", order: "bill_date.desc", limit: "250" },
+      { select: "id,bill_no,bill_date,grand_total,paid_amount,due_amount,payment_status,payment_mode,is_cancelled,customer_name,notes", order: "bill_date.desc", limit: "2000" },
       ctx.storeId
     ),
     ctx.sbQueryByStore(
       "purchases",
-      { select: "id,invoice_no,purchase_date,total_amount,notes", order: "created_at.desc", limit: "250" },
+      { select: "id,invoice_no,purchase_date,total_amount,notes", order: "created_at.desc", limit: "1000" },
       ctx.storeId
     )
   ]);

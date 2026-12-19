@@ -8,14 +8,107 @@ window.MedHub = window.MedHub || {};
 MedHub.invoices = {
   billsList: [],
   searchFilter: "",
+  selectedMonth: "ALL",
+
+  _getBillMonthKey(bill) {
+    const raw = bill?.bill_date || bill?.created_at || "";
+    const s = String(raw || "").trim();
+    if (!s) return "unknown";
+    if (/^\d{4}-\d{2}(?:-\d{2})?$/.test(s)) {
+      return s.slice(0, 7);
+    }
+    const dt = new Date(s);
+    if (isNaN(dt.getTime())) return "unknown";
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    return `${y}-${m}`;
+  },
+
+  _formatMonthLabel(key, short = false) {
+    if (!key || key === "unknown") return "Other / Undated";
+    const match = String(key).match(/^(\d{4})-(\d{2})$/);
+    if (!match) return String(key);
+    const y = Number(match[1]);
+    const m = Number(match[2]) - 1;
+    const d = new Date(y, m, 1);
+    if (isNaN(d.getTime())) return String(key);
+    return d.toLocaleDateString("en-IN", { month: short ? "short" : "long", year: "numeric" });
+  },
+
+  _getMonthBuckets(bills = this.billsList) {
+    const map = new Map();
+    for (const b of (bills || [])) {
+      const k = this._getBillMonthKey(b);
+      if (!map.has(k)) {
+        map.set(k, {
+          key: k,
+          label: this._formatMonthLabel(k, false),
+          shortLabel: this._formatMonthLabel(k, true),
+          totalCount: 0,
+          activeCount: 0,
+          totalSales: 0,
+          totalPaid: 0,
+          totalDue: 0
+        });
+      }
+      const bucket = map.get(k);
+      bucket.totalCount += 1;
+      if (!b?.is_cancelled) {
+        const gt = Number(b.grand_total) || 0;
+        const pd = Number(b.paid_amount) || 0;
+        const due = Math.max(0, b.due_amount !== undefined ? Number(b.due_amount) : (gt - pd));
+        bucket.activeCount += 1;
+        bucket.totalSales = Number((bucket.totalSales + gt).toFixed(2));
+        bucket.totalPaid = Number((bucket.totalPaid + pd).toFixed(2));
+        bucket.totalDue = Number((bucket.totalDue + due).toFixed(2));
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.key === "unknown") return 1;
+      if (b.key === "unknown") return -1;
+      return b.key.localeCompare(a.key);
+    });
+  },
+
+  _buildMonthControlsHtml() {
+    const buckets = this._getMonthBuckets(this.billsList);
+    if (this.selectedMonth !== "ALL" && !buckets.some(bk => bk.key === this.selectedMonth)) {
+      this.selectedMonth = "ALL";
+    }
+    const allCount = (this.billsList || []).length;
+    const pills = `
+      <button type="button" class="tab-pill ${this.selectedMonth === "ALL" ? "active" : ""}" data-month="ALL">
+        All Months (${allCount})
+      </button>
+      ${buckets.map(bk => `
+        <button type="button" class="tab-pill ${this.selectedMonth === bk.key ? "active" : ""}" data-month="${bk.key}" title="${bk.label}: ${bk.activeCount} active bills • ${MedHub.rupee(bk.totalSales)}">
+          ${bk.shortLabel} (${bk.totalCount})
+        </button>
+      `).join("")}
+    `;
+    const selectOpts = `
+      <option value="ALL" ${this.selectedMonth === "ALL" ? "selected" : ""}>All Months (${allCount})</option>
+      ${buckets.map(bk => `
+        <option value="${bk.key}" ${this.selectedMonth === bk.key ? "selected" : ""}>
+          ${bk.label} (${bk.totalCount} bills • ${MedHub.rupee(bk.totalSales)})
+        </option>
+      `).join("")}
+    `;
+    return { pills, selectOpts, buckets };
+  },
 
   async render(container) {
     this.billsList = await MedHub.api.getBills();
 
-    const activeBills = this.billsList.filter(b => !b?.is_cancelled);
+    const scopedList = this.selectedMonth === "ALL"
+      ? this.billsList
+      : this.billsList.filter(b => this._getBillMonthKey(b) === this.selectedMonth);
+    const activeBills = scopedList.filter(b => !b?.is_cancelled);
     const totalBills = activeBills.length;
     const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
     const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
+    const scopeLabel = this.selectedMonth === "ALL" ? "All months combined" : this._formatMonthLabel(this.selectedMonth, false);
+    const monthUi = this._buildMonthControlsHtml();
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("invoices");
 
@@ -27,6 +120,9 @@ MedHub.invoices = {
             <p class="page-subtitle">View past sales receipts, edit bills & customer dues, print duplicate invoices & export GST records</p>
           </div>
           <div class="header-action-btns">
+            <button type="button" class="btn-outline" id="btn-refresh-bills" title="Reload all months' bills">
+              🔄 Refresh
+            </button>
             <button type="button" class="btn-outline" id="btn-export-bills-excel">
               ${MedHub.icons.download} Download Excel
             </button>
@@ -50,12 +146,12 @@ MedHub.invoices = {
           <div class="stat-card">
             <span class="stat-label">Total Invoices</span>
             <span class="stat-value" id="bills-kpi-count">${totalBills}</span>
-            <span class="stat-note">Lifetime bills issued</span>
+            <span class="stat-note" id="bills-kpi-count-note">${scopeLabel}</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Total Revenue</span>
             <span class="stat-value" id="bills-kpi-sales">${MedHub.rupee(totalSales)}</span>
-            <span class="stat-note">All sales combined</span>
+            <span class="stat-note" id="bills-kpi-sales-note">${scopeLabel}</span>
           </div>
           <div class="stat-card ${totalDue > 0 ? 'stat-out' : ''}" id="bills-kpi-due-card">
             <span class="stat-label">Total Outstanding Dues</span>
@@ -64,12 +160,20 @@ MedHub.invoices = {
           </div>
         </div>
 
-        <!-- FILTER -->
+        <!-- FILTER & MONTH-WISE SWITCHER -->
         <div class="card filter-bar-card" style="margin-top: 20px;">
-          <div class="filter-bar-flex">
-            <div class="search-input-wrap-sm" style="flex: 1; max-width: 400px;">
-              <span class="search-icon">${MedHub.icons.search}</span>
-              <input type="text" id="bill-search-input" placeholder="Search by Bill No, Customer Name, Mobile, Doctor..." value="${this.searchFilter}" />
+          <div class="filter-bar-flex" style="gap: 12px;">
+            <div class="tab-pills" id="bill-month-tabs-wrap" style="flex-wrap: wrap;">
+              ${monthUi.pills}
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto;">
+              <select id="bill-month-select" class="input-inline" style="min-width: 190px; font-weight: 700; padding: 6px 10px; border-radius: 8px;">
+                ${monthUi.selectOpts}
+              </select>
+              <div class="search-input-wrap-sm" style="min-width: 250px;">
+                <span class="search-icon">${MedHub.icons.search}</span>
+                <input type="text" id="bill-search-input" placeholder="Search by Bill No, Customer, Mobile, Doctor..." value="${this.searchFilter}" />
+              </div>
             </div>
           </div>
         </div>
@@ -107,16 +211,32 @@ MedHub.invoices = {
   },
 
   getFilteredBills() {
-    let list = this.billsList;
+    let list = Array.isArray(this.billsList) ? [...this.billsList] : [];
+    if (this.selectedMonth && this.selectedMonth !== "ALL") {
+      list = list.filter(b => this._getBillMonthKey(b) === this.selectedMonth);
+    }
     if (this.searchFilter.trim().length > 0) {
       const q = this.searchFilter.trim().toLowerCase();
-      list = list.filter(b => 
+      list = list.filter(b =>
         String(b.bill_no).includes(q) ||
         (b.customer_name && b.customer_name.toLowerCase().includes(q)) ||
         (b.customer_mobile && b.customer_mobile.includes(q)) ||
         (b.doctor_name && b.doctor_name.toLowerCase().includes(q))
       );
     }
+    list.sort((a, b) => {
+      const ka = this._getBillMonthKey(a);
+      const kb = this._getBillMonthKey(b);
+      if (ka !== kb) {
+        if (ka === "unknown") return 1;
+        if (kb === "unknown") return -1;
+        return kb.localeCompare(ka);
+      }
+      const ta = new Date(a.bill_date || a.created_at || 0).getTime() || 0;
+      const tb = new Date(b.bill_date || b.created_at || 0).getTime() || 0;
+      if (tb !== ta) return tb - ta;
+      return (Number(b.bill_no) || 0) - (Number(a.bill_no) || 0);
+    });
     return list;
   },
 
@@ -127,7 +247,29 @@ MedHub.invoices = {
       return `<tr><td colspan="9" class="table-empty">Koi invoice nahi mila.</td></tr>`;
     }
 
+    const monthBucketMap = new Map();
+    this._getMonthBuckets(list).forEach(bk => monthBucketMap.set(bk.key, bk));
+
+    let lastMonthKey = null;
     return list.map((b) => {
+      const mKey = this._getBillMonthKey(b);
+      let monthHeaderRow = "";
+      if (mKey !== lastMonthKey) {
+        lastMonthKey = mKey;
+        const bk = monthBucketMap.get(mKey);
+        monthHeaderRow = `
+          <tr class="bill-month-divider-row" data-month="${mKey}" style="background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%); border-top: 2px solid #cbd5e1;">
+            <td colspan="9" style="padding: 8px 14px; font-weight: 800; color: #1e3a8a; font-size: 12.5px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <span>📅 ${bk ? bk.label : this._formatMonthLabel(mKey, false)}</span>
+                <span style="font-size: 12px; color: #334155; font-weight: 700;">
+                  ${bk ? bk.activeCount : 0} Active Bills • Sales: ${MedHub.rupee(bk ? bk.totalSales : 0)} • Paid: ${MedHub.rupee(bk ? bk.totalPaid : 0)}${bk && bk.totalDue > 0 ? ` • <span style="color:#dc2626;">Due: ${MedHub.rupee(bk.totalDue)}</span>` : ""}
+                </span>
+              </div>
+            </td>
+          </tr>
+        `;
+      }
       const grand = Number(b.grand_total) || 0;
       const paid = Number(b.paid_amount) || 0;
       const due = Math.max(0, b.due_amount !== undefined ? Number(b.due_amount) : (grand - paid));
@@ -141,7 +283,7 @@ MedHub.invoices = {
           ? `<span class="badge-status status-paid">PAID</span>`
           : (isPartial ? `<span class="badge-status status-low">PARTIAL</span>` : `<span class="badge-status status-out">UNPAID</span>`));
 
-      return `
+      return monthHeaderRow + `
         <tr style="${isReturnedSource ? 'opacity: 0.72; background: #fffafa;' : ''}">
           <td>
             <strong>#${b.bill_no}</strong>
@@ -181,22 +323,36 @@ MedHub.invoices = {
   },
 
   updateStatsAndTable() {
-    const activeBills = this.billsList.filter(b => !b?.is_cancelled);
+    const scopedList = this.selectedMonth === "ALL"
+      ? this.billsList
+      : this.billsList.filter(b => this._getBillMonthKey(b) === this.selectedMonth);
+    const activeBills = scopedList.filter(b => !b?.is_cancelled);
     const totalBills = activeBills.length;
     const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
     const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
+    const scopeLabel = this.selectedMonth === "ALL" ? "All months combined" : this._formatMonthLabel(this.selectedMonth, false);
 
     const cEl = document.getElementById("bills-kpi-count");
+    const cNote = document.getElementById("bills-kpi-count-note");
     const sEl = document.getElementById("bills-kpi-sales");
+    const sNote = document.getElementById("bills-kpi-sales-note");
     const dEl = document.getElementById("bills-kpi-due");
     const dCard = document.getElementById("bills-kpi-due-card");
     if (cEl) cEl.innerText = totalBills;
+    if (cNote) cNote.innerText = scopeLabel;
     if (sEl) sEl.innerText = MedHub.rupee(totalSales);
+    if (sNote) sNote.innerText = scopeLabel;
     if (dEl) dEl.innerText = MedHub.rupee(totalDue);
     if (dCard) {
       if (totalDue > 0) dCard.classList.add("stat-out");
       else dCard.classList.remove("stat-out");
     }
+
+    const monthUi = this._buildMonthControlsHtml();
+    const tabsWrap = document.getElementById("bill-month-tabs-wrap");
+    if (tabsWrap) tabsWrap.innerHTML = monthUi.pills;
+    const monthSel = document.getElementById("bill-month-select");
+    if (monthSel) monthSel.innerHTML = monthUi.selectOpts;
 
     const tbody = document.getElementById("bills-tbody");
     if (tbody) tbody.innerHTML = this.renderRows();
@@ -204,6 +360,26 @@ MedHub.invoices = {
 
   bindEvents(container) {
     const self = this;
+
+    const applyMonthSelection = (monthKey) => {
+      self.selectedMonth = monthKey || "ALL";
+      self.updateStatsAndTable();
+    };
+
+    container.querySelector("#bill-month-tabs-wrap")?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab-pill[data-month]");
+      if (btn) applyMonthSelection(btn.dataset.month);
+    });
+
+    container.querySelector("#bill-month-select")?.addEventListener("change", (e) => {
+      applyMonthSelection(e.target.value);
+    });
+
+    container.querySelector("#btn-refresh-bills")?.addEventListener("click", async () => {
+      MedHub.api.invalidateCache("bills:");
+      await self.render(container);
+      MedHub.toast("All months' bills synced & refreshed!", "success");
+    });
 
     const searchInput = container.querySelector("#bill-search-input");
     searchInput?.addEventListener("input", MedHub.debounce((e) => {
@@ -214,7 +390,9 @@ MedHub.invoices = {
 
     // Export Excel
     container.querySelector("#btn-export-bills-excel")?.addEventListener("click", () => {
+      const suffix = self.selectedMonth === "ALL" ? "All_Months" : self.selectedMonth;
       const data = self.getFilteredBills().map(b => ({
+        "Month": self._formatMonthLabel(self._getBillMonthKey(b), true),
         "Bill No": b.bill_no,
         "Date": b.bill_date,
         "Customer Name": b.customer_name || "",
@@ -225,12 +403,13 @@ MedHub.invoices = {
         "Due Amount (₹)": Math.max(0, b.due_amount !== undefined ? Number(b.due_amount) : (Number(b.grand_total || 0) - Number(b.paid_amount || 0))),
         "Payment Status": b.payment_status || (b.paid_amount >= b.grand_total ? "PAID" : "DUE")
       }));
-      MedHub.exportToExcel(data, "Sales_Invoices", "Invoices");
+      MedHub.exportToExcel(data, `Sales_Invoices_${suffix}`, "Invoices");
     });
 
     // Export PDF
     container.querySelector("#btn-export-bills-pdf")?.addEventListener("click", () => {
-      MedHub.exportToPdf("printable-bills-table", "Invoices_Report");
+      const suffix = self.selectedMonth === "ALL" ? "All_Months" : self.selectedMonth;
+      MedHub.exportToPdf("printable-bills-table", `Invoices_Report_${suffix}`);
     });
 
     // Unlock / Lock Bill Edit Options (scoped strictly to Invoices section)

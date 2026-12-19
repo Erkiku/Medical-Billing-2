@@ -5,16 +5,30 @@ const { withSectionMiddleware } = require("./_lib/middleware");
 
 module.exports = withSectionMiddleware("invoices", { methods: ["GET", "DELETE"] }, async (ctx, req, res) => {
   if (ctx.method === "GET") {
-    const { data, error } = await ctx.sbQueryByStore(
-      "bills",
-      { select: "*, bill_items(*), customers(name, mobile, address)", order: "bill_date.desc" },
-      ctx.storeId
-    );
-    if (error) {
-      res.status(502).json({ ok: false, middleware: "invoices", retryable: true, error: error.message || "Failed to fetch bills" });
-      return;
+    const PAGE_SIZE = 1000;
+    const allBills = [];
+    let offset = 0;
+    while (true) {
+      const { data, error } = await ctx.sbQueryByStore(
+        "bills",
+        {
+          select: "*, bill_items(*), customers(name, mobile, address)",
+          order: "bill_date.desc,bill_no.desc",
+          limit: String(PAGE_SIZE),
+          offset: String(offset)
+        },
+        ctx.storeId
+      );
+      if (error) {
+        res.status(502).json({ ok: false, middleware: "invoices", retryable: true, error: error.message || "Failed to fetch bills" });
+        return;
+      }
+      const chunk = Array.isArray(data) ? data : [];
+      allBills.push(...chunk);
+      if (chunk.length < PAGE_SIZE || offset >= 10000) break;
+      offset += PAGE_SIZE;
     }
-    return { bills: Array.isArray(data) ? data : [] };
+    return { bills: allBills };
   }
 
   // DELETE bill + restore batch quantities concurrently
