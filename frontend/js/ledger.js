@@ -62,7 +62,8 @@ MedHub.ledger = {
           </div>
         </div>
 
-        <div class="stats-grid" style="margin-top: 16px;">
+        ${!lockActive || canEdit ? `
+        <div class="stats-grid" id="ledger-kpi-grid" style="margin-top: 16px;">
           <div class="stat-card">
             <span class="stat-label">Total Registered Customers</span>
             <span class="stat-value">${customers.length}</span>
@@ -74,6 +75,20 @@ MedHub.ledger = {
             <span class="stat-note">Pending customer credit</span>
           </div>
         </div>
+        ` : `
+        <div class="card" id="ledger-kpi-locked-card" style="margin-top: 16px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border: 1px dashed #cbd5e1; background: #f8fafc;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span style="font-size: 18px;">🔒</span>
+            <div>
+              <div style="font-weight: 700; color: #0f172a; font-size: 14px;">Customer Count & Udhaar Summary Locked</div>
+              <div style="font-size: 12px; color: #64748b;">Enter Security Password to view Total Registered Customers and Total Udhaar / Dues.</div>
+            </div>
+          </div>
+          <button type="button" class="btn-unlock-edit" id="btn-unlock-ledger-kpi">
+            🔒 Enter Security Password
+          </button>
+        </div>
+        `}
 
         <div class="card table-card" style="margin-top: 20px;">
           <div class="table-wrap">
@@ -120,11 +135,13 @@ MedHub.ledger = {
       </div>
     `;
 
-    container.querySelector("#btn-unlock-ledger-edit")?.addEventListener("click", async () => {
-      if (await MedHub.api.promptUnlockEditMode("Ledger Edit Options", "ledger")) {
+    const handleUnlockLedger = async () => {
+      if (await MedHub.api.promptUnlockEditMode("Ledger Edit & Udhaar Summary", "ledger")) {
         this.render(container);
       }
-    });
+    };
+    container.querySelector("#btn-unlock-ledger-edit")?.addEventListener("click", handleUnlockLedger);
+    container.querySelector("#btn-unlock-ledger-kpi")?.addEventListener("click", handleUnlockLedger);
     container.querySelector("#btn-lock-ledger-edit")?.addEventListener("click", () => {
       MedHub.api.lockEditSession("ledger");
       MedHub.toast("Ledger edit options are now hidden and locked.", "info");

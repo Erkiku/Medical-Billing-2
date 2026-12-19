@@ -40,6 +40,9 @@ MedHub.reports = {
       });
     });
 
+    const lockActive = MedHub.api.isEditSecurityEnabled();
+    const canShowKpis = !lockActive || MedHub.api.canShowEditControls("reports");
+
     container.innerHTML = `
       <div class="reports-page-wrap">
         <div class="page-header-flex">
@@ -48,6 +51,15 @@ MedHub.reports = {
             <p class="page-subtitle">GSTR-1 sales tax breakdown & Schedule H / H1 drug audit register for FDA inspection</p>
           </div>
           <div class="header-action-btns">
+            ${lockActive && !canShowKpis ? `
+              <button type="button" class="btn-unlock-edit" id="btn-unlock-reports-edit">
+                🔒 Unlock GST Summary
+              </button>
+            ` : (lockActive ? `
+              <button type="button" class="btn-lock-edit" id="btn-lock-reports-edit" title="Hide and lock GST summary">
+                🔓 Lock Summary
+              </button>
+            ` : "")}
             <button type="button" class="btn-outline" id="btn-export-gst">
               ${MedHub.icons.download} Download GST Excel
             </button>
@@ -58,7 +70,8 @@ MedHub.reports = {
         </div>
 
         <!-- GST KPI METRICS -->
-        <div class="stats-grid" style="margin-top: 16px;">
+        ${canShowKpis ? `
+        <div class="stats-grid" id="reports-kpi-grid" style="margin-top: 16px;">
           <div class="stat-card">
             <span class="stat-label">Total Gross Sales</span>
             <span class="stat-value">${MedHub.rupee(totalSales)}</span>
@@ -80,6 +93,20 @@ MedHub.reports = {
             <span class="stat-note">50% of GST</span>
           </div>
         </div>
+        ` : `
+        <div class="card" id="reports-kpi-locked-card" style="margin-top: 16px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border: 1px dashed #cbd5e1; background: #f8fafc;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span style="font-size: 18px;">🔒</span>
+            <div>
+              <div style="font-weight: 700; color: #0f172a; font-size: 14px;">GST Sales & Tax Summary Locked</div>
+              <div style="font-size: 12px; color: #64748b;">Enter Security Password to view Total Gross Sales, Taxable Turnover, CGST & SGST totals.</div>
+            </div>
+          </div>
+          <button type="button" class="btn-unlock-edit" id="btn-unlock-reports-kpi">
+            🔒 Enter Security Password
+          </button>
+        </div>
+        `}
 
         <!-- SCHEDULE H / H1 AUDIT REGISTER -->
         <div class="card table-card" style="margin-top: 24px;">
@@ -130,8 +157,22 @@ MedHub.reports = {
       </div>
     `;
 
+    const handleUnlockReports = async () => {
+      if (await MedHub.api.promptUnlockEditMode("Reports & GST Summary", "reports")) {
+        this.render(container);
+      }
+    };
+    container.querySelector("#btn-unlock-reports-edit")?.addEventListener("click", handleUnlockReports);
+    container.querySelector("#btn-unlock-reports-kpi")?.addEventListener("click", handleUnlockReports);
+    container.querySelector("#btn-lock-reports-edit")?.addEventListener("click", () => {
+      MedHub.api.lockEditSession("reports");
+      MedHub.toast("Reports GST summary is now hidden and locked.", "info");
+      this.render(container);
+    });
+
     // Bind exports
-    container.querySelector("#btn-export-gst")?.addEventListener("click", () => {
+    container.querySelector("#btn-export-gst")?.addEventListener("click", async () => {
+      if (!(await MedHub.api.requireEditSecurityAuth("Download GST Excel", "reports"))) return;
       const gstData = bills.map(b => {
         const taxable = (Number(b.grand_total) || 0) / 1.12;
         const tax = (Number(b.grand_total) || 0) - taxable;
