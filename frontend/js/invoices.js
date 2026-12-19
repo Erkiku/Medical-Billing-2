@@ -8,7 +8,32 @@ window.MedHub = window.MedHub || {};
 MedHub.invoices = {
   billsList: [],
   searchFilter: "",
-  selectedMonth: "ALL",
+  selectedMonth: "",
+  _userPickedMonth: false,
+
+  _getCurrentMonthKey() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    return `${y}-${m}`;
+  },
+
+  _resolveSelectedMonth(buckets = null) {
+    const curKey = this._getCurrentMonthKey();
+    if (!this._userPickedMonth && !this.selectedMonth) {
+      this.selectedMonth = curKey;
+    }
+    if (!this.selectedMonth) {
+      this.selectedMonth = curKey;
+    }
+    if (this.selectedMonth !== "ALL" && Array.isArray(buckets) && buckets.length) {
+      const exists = buckets.some(bk => bk.key === this.selectedMonth);
+      if (!exists && this.selectedMonth !== curKey) {
+        this.selectedMonth = curKey;
+      }
+    }
+    return this.selectedMonth;
+  },
 
   _getBillMonthKey(bill) {
     const raw = bill?.bill_date || bill?.created_at || "";
@@ -71,44 +96,59 @@ MedHub.invoices = {
   },
 
   _buildMonthControlsHtml() {
+    const curKey = this._getCurrentMonthKey();
     const buckets = this._getMonthBuckets(this.billsList);
-    if (this.selectedMonth !== "ALL" && !buckets.some(bk => bk.key === this.selectedMonth)) {
-      this.selectedMonth = "ALL";
+    if (!buckets.some(bk => bk.key === curKey)) {
+      buckets.unshift({
+        key: curKey,
+        label: this._formatMonthLabel(curKey, false),
+        shortLabel: this._formatMonthLabel(curKey, true),
+        totalCount: 0,
+        activeCount: 0,
+        totalSales: 0,
+        totalPaid: 0,
+        totalDue: 0
+      });
     }
+    const selMonth = this._resolveSelectedMonth(buckets);
     const allCount = (this.billsList || []).length;
     const pills = `
-      <button type="button" class="tab-pill ${this.selectedMonth === "ALL" ? "active" : ""}" data-month="ALL">
-        All Months (${allCount})
-      </button>
       ${buckets.map(bk => `
-        <button type="button" class="tab-pill ${this.selectedMonth === bk.key ? "active" : ""}" data-month="${bk.key}" title="${bk.label}: ${bk.activeCount} active bills • ${MedHub.rupee(bk.totalSales)}">
-          ${bk.shortLabel} (${bk.totalCount})
+        <button type="button" class="tab-pill ${selMonth === bk.key ? "active" : ""}" data-month="${bk.key}" title="${bk.label}: ${bk.activeCount} active bills • ${MedHub.rupee(bk.totalSales)}">
+          ${bk.key === curKey ? `📅 ${bk.shortLabel}` : bk.shortLabel} (${bk.totalCount})
         </button>
       `).join("")}
+      <button type="button" class="tab-pill ${selMonth === "ALL" ? "active" : ""}" data-month="ALL">
+        All Months (${allCount})
+      </button>
     `;
     const selectOpts = `
-      <option value="ALL" ${this.selectedMonth === "ALL" ? "selected" : ""}>All Months (${allCount})</option>
       ${buckets.map(bk => `
-        <option value="${bk.key}" ${this.selectedMonth === bk.key ? "selected" : ""}>
-          ${bk.label} (${bk.totalCount} bills • ${MedHub.rupee(bk.totalSales)})
+        <option value="${bk.key}" ${selMonth === bk.key ? "selected" : ""}>
+          ${bk.label}${bk.key === curKey ? " (Current)" : ""} (${bk.totalCount} bills • ${MedHub.rupee(bk.totalSales)})
         </option>
       `).join("")}
+      <option value="ALL" ${selMonth === "ALL" ? "selected" : ""}>All Months (${allCount})</option>
     `;
     return { pills, selectOpts, buckets };
   },
 
   async render(container) {
     this.billsList = await MedHub.api.getBills();
+    if (!this._userPickedMonth) {
+      this.selectedMonth = this._getCurrentMonthKey();
+    }
+    const monthUi = this._buildMonthControlsHtml();
+    const selMonth = this._resolveSelectedMonth(monthUi.buckets);
 
-    const scopedList = this.selectedMonth === "ALL"
+    const scopedList = selMonth === "ALL"
       ? this.billsList
-      : this.billsList.filter(b => this._getBillMonthKey(b) === this.selectedMonth);
+      : this.billsList.filter(b => this._getBillMonthKey(b) === selMonth);
     const activeBills = scopedList.filter(b => !b?.is_cancelled);
     const totalBills = activeBills.length;
     const totalSales = activeBills.reduce((sum, b) => sum + (Number(b.grand_total) || 0), 0);
     const totalDue = activeBills.reduce((sum, b) => sum + Math.max(0, Number(b.due_amount !== undefined ? b.due_amount : (Number(b.grand_total || 0) - Number(b.paid_amount || 0)))), 0);
-    const scopeLabel = this.selectedMonth === "ALL" ? "All months combined" : this._formatMonthLabel(this.selectedMonth, false);
-    const monthUi = this._buildMonthControlsHtml();
+    const scopeLabel = selMonth === "ALL" ? "All months combined" : this._formatMonthLabel(selMonth, false);
     const lockActive = MedHub.api.isEditSecurityEnabled();
     const canEdit = MedHub.api.canShowEditControls("invoices");
 
@@ -212,8 +252,9 @@ MedHub.invoices = {
 
   getFilteredBills() {
     let list = Array.isArray(this.billsList) ? [...this.billsList] : [];
-    if (this.selectedMonth && this.selectedMonth !== "ALL") {
-      list = list.filter(b => this._getBillMonthKey(b) === this.selectedMonth);
+    const selMonth = this._resolveSelectedMonth();
+    if (selMonth && selMonth !== "ALL") {
+      list = list.filter(b => this._getBillMonthKey(b) === selMonth);
     }
     if (this.searchFilter.trim().length > 0) {
       const q = this.searchFilter.trim().toLowerCase();
@@ -244,7 +285,11 @@ MedHub.invoices = {
     const canEdit = MedHub.api.canShowEditControls("invoices");
     const list = this.getFilteredBills();
     if (!list.length) {
-      return `<tr><td colspan="9" class="table-empty">Koi invoice nahi mila.</td></tr>`;
+      const selMonth = this._resolveSelectedMonth();
+      const emptyMsg = (selMonth && selMonth !== "ALL" && !this.searchFilter.trim())
+        ? `${this._formatMonthLabel(selMonth, false)} me koi invoice nahi hai — pichle month ka bill dekhne ke liye upar se month select karein.`
+        : "Koi invoice nahi mila.";
+      return `<tr><td colspan="9" class="table-empty">${emptyMsg}</td></tr>`;
     }
 
     const monthBucketMap = new Map();
@@ -362,7 +407,8 @@ MedHub.invoices = {
     const self = this;
 
     const applyMonthSelection = (monthKey) => {
-      self.selectedMonth = monthKey || "ALL";
+      self._userPickedMonth = true;
+      self.selectedMonth = monthKey || self._getCurrentMonthKey();
       self.updateStatsAndTable();
     };
 
