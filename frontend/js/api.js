@@ -11,7 +11,7 @@ let mockStore = {
   phone: "9876543210",
   gstin: "27ABCDE1234F1Z5",
   drug_license_no: "MH-20-DL-12345",
-  bill_footer: "Dawai wapas nahi hogi. Get well soon!",
+  bill_footer: "Medicines once sold cannot be returned. Get well soon!",
   show_gst_breakup: false,
 };
 
@@ -2475,7 +2475,7 @@ MedHub.api = {
       return {
         success: false,
         offlineUnconfigured: true,
-        message: "Cloud Database (Supabase) connected nahi hai! Online URL kholein ya neeche 'Connect Cloud Database' me Supabase URL & Key dalein."
+        message: "Cloud Database (Supabase) is not connected. Open the live URL or enter your Supabase URL & Key under 'Connect Cloud Database' below."
       };
     }
 

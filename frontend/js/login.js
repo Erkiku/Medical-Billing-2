@@ -40,7 +40,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261204v" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261204w" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -197,7 +197,7 @@ MedHub.login = {
         <div class="template-step2-header">
           <span class="template-step2-badge">${isNew ? "✨ New Store Setup" : "🏪 Store Profile"}</span>
           <h2 class="template-step2-title">${isNew ? "Register Your Medical Store" : "Store Profile & Compliance"}</h2>
-          <p class="template-step2-sub">${isNew ? "Is account ke liye store details fill karein. Auto-fill ho jayengi." : "Logged in as " + userLabel + ". Check ya edit karein."}</p>
+          <p class="template-step2-sub">${isNew ? "Fill in the store details for this account. They will auto-fill next time." : "Logged in as " + userLabel + ". Review or edit details below."}</p>
         </div>
 
         <form id="step2-store-form" class="template-step2-form">
@@ -505,7 +505,7 @@ MedHub.login = {
         if (MedHub.supabaseClient) {
           self.showCloudConfig = false;
           self.authError = null;
-          MedHub.toast("Supabase Cloud DB connected! Ab username aur password se Sign In karein.", "success");
+          MedHub.toast("Supabase Cloud DB connected! Please Sign In with your username and password.", "success");
           self.render(container);
         } else {
           MedHub.toast("Invalid Supabase URL or Key, or Supabase JS SDK not loaded.", "danger");
@@ -724,7 +724,7 @@ MedHub.login = {
               <h3>1. What Data Is Collected Upon Store Login</h3>
               <ul>
                 <li><strong>Store &amp; Regulatory Profile:</strong> Store Name, Address, City/State/Pincode, Pharmacist In-Charge Name, Contact Number, Email, GSTIN, Drug License Nos. (20B / 21B), FSSAI No., Optional Store Print Logo, and UPI ID (used strictly for official invoices, GST billing &amp; regulatory compliance).</li>
-                <li><strong>Sales, Patient &amp; Doctor Compliance Logs:</strong> Customer/Patient name, mobile &amp; address for digital/printed receipts and Credit (Udhaar) tracking, plus Doctor Name &amp; 10-digit Doctor Phone where required by law for <strong>Schedule H1, G &amp; NRx</strong> medicines.</li>
+                <li><strong>Sales, Patient &amp; Doctor Compliance Logs:</strong> Customer/Patient name, mobile &amp; address for digital/printed receipts and Credit tracking, plus Doctor Name &amp; 10-digit Doctor Phone where required by law for <strong>Schedule H1, G &amp; NRx</strong> medicines.</li>
                 <li><strong>Stock, Batches &amp; Supplier Ledgers:</strong> Medicine catalog, batch numbers, expiry dates, MRP/purchase rates, distributor invoices, and payment balances.</li>
                 <li><strong>Access &amp; Security Metadata:</strong> Assigned login username, role scope (<code>store</code> / <code>superadmin</code>), edit-lock security hash, and last login timestamp for audit traceability.</li>
               </ul>
@@ -832,7 +832,7 @@ MedHub.login = {
           "Everything in Retail Chemist Plan",
           "Schedule H1 / G / NRx Doctor Validation & Logs",
           "Custom Store Print Logo on Printed Receipts",
-          "Purchases GST Ledger & Customer Credit (Udhaar)",
+          "Purchases GST Ledger & Customer Credit",
           "2-Min Auto-Lock Per-Section Security Shield"
         ]
       },

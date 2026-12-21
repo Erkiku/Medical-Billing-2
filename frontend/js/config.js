@@ -365,8 +365,8 @@ MedHub.defaultStore = {
   drug_license_no: "DL-20B-123456",
   fssai_no: "",
   upi_id: "sagarmedical@upi",
-  bill_terms: "Dawai wapas nahi hogi. Get well soon!",
-  bill_footer: "Dawai wapas nahi hogi. Get well soon!"
+  bill_terms: "Medicines once sold cannot be returned. Get well soon!",
+  bill_footer: "Medicines once sold cannot be returned. Get well soon!"
 };
 
 MedHub.state = {
@@ -558,7 +558,7 @@ MedHub.COPYRIGHT_TEXT = "© 2026 MediCare Pharma OS. All Rights Reserved.";
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261204v" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261204w" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -920,7 +920,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261204v";
+    return "images/sagar-print-logo.png?v=20261204w";
   }
   return "";
 };
@@ -1153,7 +1153,7 @@ MedHub.debounce = function (fn, ms = 250) {
 
 MedHub.exportToExcel = function (data, fileName, sheetName = "Data") {
   if (!data || !data.length) {
-    MedHub.toast("Export karne ke liye koi data nahi hai", "warning");
+    MedHub.toast("No data available to export", "warning");
     return;
   }
   if (window.XLSX && typeof window.XLSX.utils !== "undefined") {
@@ -1189,10 +1189,10 @@ MedHub.exportToExcel = function (data, fileName, sheetName = "Data") {
 MedHub.exportToPdf = function (elementId, fileName) {
   const el = document.getElementById(elementId);
   if (!el) {
-    MedHub.toast("Element nahi mila print/pdf ke liye", "error");
+    MedHub.toast("Element not found for print/PDF", "error");
     return;
   }
-  MedHub.toast("PDF generate ho raha hai...", "info");
+  MedHub.toast("Generating PDF...", "info");
 
   if (window.html2pdf) {
     const clone = el.cloneNode(true);
@@ -1291,13 +1291,13 @@ MedHub.exportToPdf = function (elementId, fileName) {
       finished = true;
       clearTimeout(safetyTimer);
       cleanup();
-      MedHub.toast(`PDF download ho gaya: ${fileName}.pdf`, "success");
+      MedHub.toast(`PDF downloaded: ${fileName}.pdf`, "success");
     }).catch(() => {
       finished = true;
       clearTimeout(safetyTimer);
       cleanup();
       MedHub.safeWarn("PDF export fallback");
-      MedHub.toast("Direct print dialog khol rahe hain...", "warning");
+      MedHub.toast("Opening print dialog...", "warning");
       window.print();
     });
   } else {

@@ -83,7 +83,7 @@ MedHub.suppliers = {
   renderTableRows() {
     const canEdit = MedHub.api.canShowEditControls("suppliers");
     if (!this.suppliersList.length) {
-      return `<tr><td colspan="${canEdit ? 8 : 7}" class="table-empty">Koi supplier nahi mila. ${canEdit ? '"Add New Supplier" par click karein.' : ""}</td></tr>`;
+      return `<tr><td colspan="${canEdit ? 8 : 7}" class="table-empty">No suppliers found. ${canEdit ? 'Click "Add New Supplier" to add one.' : ""}</td></tr>`;
     }
     return this.suppliersList.map((s, idx) => `
       <tr>
@@ -162,14 +162,14 @@ MedHub.suppliers = {
         const sup = self.suppliersList.find(s => String(s.id) === String(id));
         if (sup) {
           if (!(await MedHub.api.requireEditSecurityAuth(`Delete supplier ${sup.name}`, "suppliers"))) return;
-          if (await MedHub.confirm(`Kya aap supplier '${sup.name}' ko delete karna chahte hain?`)) {
+          if (await MedHub.confirm(`Are you sure you want to delete supplier '${sup.name}'?`)) {
             const ok = await MedHub.api.deleteSupplier(id);
             if (ok) {
-              MedHub.toast(`Supplier '${sup.name}' delete ho gaya`, "success");
+              MedHub.toast(`Supplier '${sup.name}' deleted`, "success");
               self.suppliersList = await MedHub.api.getSuppliers();
               self.updateStatsAndTable();
             } else {
-              MedHub.toast("Supplier delete karne me samasya aayi", "error");
+              MedHub.toast("Failed to delete supplier", "error");
             }
           }
         }
@@ -247,7 +247,7 @@ MedHub.suppliers = {
 
       const updated = await MedHub.api.updateSupplier(sup.id, { name, phone, gstin, dl_no, address, balance });
       if (updated) {
-        MedHub.toast(`Supplier "${name}" update ho gaya!`, "success");
+        MedHub.toast(`Supplier "${name}" updated!`, "success");
         closeEditModal();
         this.suppliersList = await MedHub.api.getSuppliers();
         this.updateStatsAndTable();

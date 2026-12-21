@@ -117,7 +117,7 @@ MedHub.settings = {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                     Store Payment QR Code (Prints on Invoices & Counter)
                   </h4>
-                  <p style="font-size: 12px; color: var(--black-soft); margin-top: 4px;">Har medical store login karke apna khud ka official QR code (PhonePe, GPay, Paytm, BharatPe ya Bank standee) upload kar sakta hai.</p>
+                  <p style="font-size: 12px; color: var(--black-soft); margin-top: 4px;">Each medical store can log in and upload their own official QR code (PhonePe, GPay, Paytm, BharatPe, or Bank standee).</p>
                 </div>
                 <span id="qr-preview-badge" class="badge-status ${s.custom_qr_image ? 'status-paid' : 'status-low'}">
                   ${s.custom_qr_image ? 'Custom QR Uploaded' : 'Auto UPI QR'}
@@ -138,7 +138,7 @@ MedHub.settings = {
                   <div style="display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap;">
                     <label for="st-qr-upload" class="btn-outline-sm" style="cursor: pointer; padding: 7px 14px; background: #ffffff;">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                      Apna Shop QR Upload Karein
+                      Upload Shop QR Code
                     </label>
                     <input type="file" id="st-qr-upload" accept="image/*" style="display: none;" />
 
@@ -158,7 +158,7 @@ MedHub.settings = {
                   <h4 style="font-size: 14px; font-weight: 800; color: var(--black-deep); display: flex; align-items: center; gap: 6px;">
                     Store Print Logo (Printed Bill Header Left Side)
                   </h4>
-                  <p style="font-size: 12px; color: var(--black-soft); margin-top: 4px;">Ye logo sirf Printed Bill ke header me left side par dikhega. Har store apna khud ka logo yahan upload/change kar sakta hai.</p>
+                  <p style="font-size: 12px; color: var(--black-soft); margin-top: 4px;">This logo appears on the left side of the printed bill header. Each store can upload or change its own logo here.</p>
                 </div>
                 <span id="print-logo-preview-badge" class="badge-status ${MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s) ? 'status-paid' : 'status-low'}">
                   ${(s.custom_logo_image && s.custom_logo_image !== '__NONE__') ? 'Custom Logo Set' : ((MedHub.getStorePrintLogo && MedHub.getStorePrintLogo(s)) ? 'Default Store Logo' : 'No Logo Set')}
@@ -189,7 +189,7 @@ MedHub.settings = {
             <div class="form-row-1" style="margin-top: 14px;">
               <div class="form-group">
                 <label class="form-label">Invoice Terms & Conditions (Prints on bottom of A4 Invoice)</label>
-                <textarea id="st-terms" class="textarea-field" placeholder="Terms and conditions for invoice prints...">${s.bill_terms || s.bill_footer || "Dawai wapas nahi hogi. Get well soon!"}</textarea>
+                <textarea id="st-terms" class="textarea-field" placeholder="Terms and conditions for invoice prints...">${s.bill_terms || s.bill_footer || "Medicines once sold cannot be returned. Get well soon!"}</textarea>
               </div>
             </div>
 
@@ -216,7 +216,7 @@ MedHub.settings = {
       const phone = document.getElementById("st-phone").value.trim();
       const gstin = document.getElementById("st-gstin").value.trim().toUpperCase();
       if (gstin && gstin.length !== 15) {
-        MedHub.toast("GSTIN 15 characters ka hona chahiye (ya khali chhod dein agar GST unregistered hai)", "warning");
+        MedHub.toast("GSTIN must be 15 characters (or leave blank if GST is unregistered)", "warning");
         return;
       }
       const dl20 = document.getElementById("st-dl20").value.trim();
@@ -260,7 +260,7 @@ MedHub.settings = {
       // SAVE TO SUPABASE & LOCAL
       const saved = await MedHub.api.saveStoreSettings(payload);
       if (saved && saved._cloudSynced) {
-        MedHub.toast(`Store "${storeName}" profile cloud Supabase me save ho gaya!`, "success");
+        MedHub.toast(`Store "${storeName}" profile saved to cloud database!`, "success");
       } else {
         MedHub.toast(`Store "${storeName}" locally save hua (${saved?._cloudError || "Cloud offline"}).`, "warning");
       }
@@ -283,7 +283,7 @@ MedHub.settings = {
           MedHub.updateStoreHeader();
           MedHub.updateUserBadge();
         } else {
-          MedHub.toast("Cloud DB offline hai — internet ya Supabase connection check karein.", "warning");
+          MedHub.toast("Cloud database is offline — please check your internet or Supabase connection.", "warning");
         }
       } catch (err) {
         MedHub.toast("Cloud sync error: " + (err?.message || err), "danger");
@@ -307,7 +307,7 @@ MedHub.settings = {
       const file = e.target.files && e.target.files[0];
       if (file) {
         if (file.size > 2 * 1024 * 1024) {
-          MedHub.toast("QR image size 2MB se kam honi chahiye", "warning");
+          MedHub.toast("QR image size must be less than 2MB", "warning");
           return;
         }
         const reader = new FileReader();
@@ -320,7 +320,7 @@ MedHub.settings = {
             qrBadge.textContent = "Custom QR Uploaded";
           }
           if (btnResetQr) btnResetQr.style.display = "inline-flex";
-          MedHub.toast("Shop QR code image select ho gayi! Save button daba kar confirm karein.", "success");
+          MedHub.toast("Shop QR code selected! Click Save to confirm.", "success");
         };
         reader.readAsDataURL(file);
       }
@@ -337,7 +337,7 @@ MedHub.settings = {
         qrBadge.textContent = "Auto UPI QR";
       }
       btnResetQr.style.display = "none";
-      MedHub.toast("Custom QR reset ho gaya, ab auto UPI QR use hoga.", "info");
+      MedHub.toast("Custom QR reset; auto UPI QR will now be used.", "info");
     });
 
     stUpiInput?.addEventListener("input", (e) => {
@@ -378,7 +378,7 @@ MedHub.settings = {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       if (file.size > 3 * 1024 * 1024) {
-        MedHub.toast("Logo image size 3MB se kam honi chahiye", "warning");
+        MedHub.toast("Logo image size must be less than 3MB", "warning");
         return;
       }
       const reader = new FileReader();
@@ -387,7 +387,7 @@ MedHub.settings = {
         const finishSet = (finalUrl) => {
           if (logoHiddenInput) logoHiddenInput.value = finalUrl;
           applyLogoPreviewState(finalUrl, "Custom Logo Set", "status-paid");
-          MedHub.toast("Store Print Logo select ho gaya! Save All Store Profile Details dabayein.", "success");
+          MedHub.toast("Store print logo selected! Click Save All Store Profile Details.", "success");
         };
         if (typeof Image === "function" && typeof document.createElement === "function") {
           const img = new Image();
@@ -420,7 +420,7 @@ MedHub.settings = {
     btnRemoveLogo?.addEventListener("click", () => {
       if (logoHiddenInput) logoHiddenInput.value = "__NONE__";
       applyLogoPreviewState("", "Logo Removed", "status-low");
-      MedHub.toast("Store Print Logo remove ho gaya. Save All Store Profile Details dabayein.", "info");
+      MedHub.toast("Store print logo removed. Click Save All Store Profile Details.", "info");
     });
 
     // Real-time typing reflection in topbar

@@ -43,7 +43,7 @@ MedHub.ledger = {
       <div class="ledger-page-wrap">
         <div class="page-header-flex">
           <div>
-            <h2 class="page-title">Customers & Udhaar Ledger</h2>
+            <h2 class="page-title">Customers & Credit Ledger</h2>
             <p class="page-subtitle">Track patient credit accounts, bill history, outstanding dues & collect settlements</p>
           </div>
           <div class="header-action-btns">
@@ -70,7 +70,7 @@ MedHub.ledger = {
             <span class="stat-note">Patients on file</span>
           </div>
           <div class="stat-card ${totalDueAcrossAll > 0 ? 'stat-out' : ''}">
-            <span class="stat-label">Total Udhaar / Dues</span>
+            <span class="stat-label">Total Credit / Dues</span>
             <span class="stat-value">${MedHub.rupee(totalDueAcrossAll)}</span>
             <span class="stat-note">Pending customer credit</span>
           </div>
@@ -89,7 +89,7 @@ MedHub.ledger = {
                   <th>Invoices</th>
                   <th>Total Billed</th>
                   <th>Paid</th>
-                  <th>Current Due (Udhaar)</th>
+                  <th>Current Due (Credit)</th>
                   ${canEdit ? `<th>Action</th>` : ""}
                 </tr>
               </thead>
@@ -151,7 +151,7 @@ MedHub.ledger = {
       btn.addEventListener("click", async () => {
         const cust = btn.dataset.cust;
         const due = btn.dataset.due;
-        const amt = await MedHub.prompt(`${cust} ke liye payment amount darj karein (Due: ₹${due}):`, due, { title: "Collect Customer Payment" });
+        const amt = await MedHub.prompt(`Enter payment amount for ${cust} (Due: ₹${due}):`, due, { title: "Collect Customer Payment" });
         if (amt && Number(amt) > 0) {
           MedHub.toast(`₹${amt} payment successfully recorded for ${cust}!`, "success");
         }

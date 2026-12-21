@@ -899,7 +899,7 @@ MedHub.billing = {
           const idx = Number(itemEl.dataset.idx);
           const picked = currentSearchResults[idx];
           if (itemEl.dataset.out === "1" || (picked && self.getEffectiveStockForMed(picked).remaining <= 0)) {
-            MedHub.toast(`⛔ ${picked?.name || "Medicine"} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+            MedHub.toast(`⛔ ${picked?.name || "Medicine"} is Out of Stock (Stock: 0) and cannot be added to billing!`, "error");
             focusAndSelect(prodInput);
             return;
           }
@@ -927,7 +927,7 @@ MedHub.billing = {
       if (!med) return;
       const stockCheck = self.getEffectiveStockForMed(med);
       if (stockCheck.tracked && stockCheck.remaining <= 0) {
-        MedHub.toast(`⛔ ${med.name} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+        MedHub.toast(`⛔ ${med.name} is Out of Stock (Stock: 0) and cannot be added to billing!`, "error");
         currentSelectedMed = null;
         focusAndSelect(prodInput);
         return;
@@ -1029,7 +1029,7 @@ MedHub.billing = {
           e.preventDefault();
           const chosen = highlightedIndex >= 0 ? currentSearchResults[highlightedIndex] : currentSearchResults[0];
           if (chosen && self.getEffectiveStockForMed(chosen).remaining <= 0) {
-            MedHub.toast(`⛔ ${chosen.name} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+            MedHub.toast(`⛔ ${chosen.name} is Out of Stock (Stock: 0) and cannot be added to billing!`, "error");
             focusAndSelect(prodInput);
             return;
           }
@@ -1096,7 +1096,7 @@ MedHub.billing = {
     const commitMargItem = () => {
       const prodName = prodInput?.value?.trim();
       if (!prodName) {
-        MedHub.toast("Kripya dawai ka naam select karein", "warning");
+        MedHub.toast("Please select a medicine name", "warning");
         focusAndSelect(prodInput);
         return;
       }
@@ -1127,7 +1127,7 @@ MedHub.billing = {
       const stockInfo = resolvedMed ? self.getEffectiveStockForMed(resolvedMed) : { tracked: false, totalStock: Infinity, remaining: Infinity };
       if (resolvedMed && stockInfo.tracked) {
         if (stockInfo.totalStock <= 0 || stockInfo.remaining <= 0) {
-          MedHub.toast(`⛔ ${resolvedMed.name || prodName} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`, "error");
+          MedHub.toast(`⛔ ${resolvedMed.name || prodName} is Out of Stock (Stock: 0) and cannot be added to billing!`, "error");
           currentSelectedMed = null;
           if (prodDropdown) prodDropdown.style.display = "none";
           focusAndSelect(prodInput);
@@ -1135,7 +1135,7 @@ MedHub.billing = {
         }
         if ((q + freeQty) > stockInfo.remaining) {
           const remFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(stockInfo.remaining, resolvedMed.pack_size || pack, resolvedMed).shortText : stockInfo.remaining;
-          MedHub.toast(`⚠️ ${resolvedMed.name || prodName} ka sirf ${remFmt} stock available hai!`, "warning");
+          MedHub.toast(`⚠️ Only ${remFmt} stock available for ${resolvedMed.name || prodName}!`, "warning");
           if (qtyInput) qtyInput.value = Math.max(1, Math.floor(stockInfo.remaining) || stockInfo.remaining);
           updateQtySmartHint();
           focusAndSelect(qtyInput);
@@ -1202,7 +1202,7 @@ MedHub.billing = {
         ? MedHub.requiresDoctorForSchedule(sch)
         : (/\bH1\b|\bNRX\b|SCHEDULE[\s\-]*G\b/i.test(String(sch || "")));
       if (isMandatoryDocSch) {
-        MedHub.toast(`⚠️ ${prodName} (${sch}) ke liye Doctor Name aur 10-digit Doctor Phone fill karna zaroori hai!`, "warning");
+        MedHub.toast(`⚠️ Doctor Name and 10-digit Doctor Phone are required for ${prodName} (${sch})!`, "warning");
       } else if (sch && sch.includes("H")) {
         MedHub.toast(`Notice: ${prodName} is ${sch}. Prescribing doctor recorded.`, "info");
       }
@@ -1366,7 +1366,7 @@ MedHub.billing = {
 
     // Clear Cart
     container.querySelector("#btn-clear-cart")?.addEventListener("click", async () => {
-      if (await MedHub.confirm("Kya aap poora cart clear karna chahte hain?")) {
+      if (await MedHub.confirm("Are you sure you want to clear the entire cart?")) {
         MedHub.state.cart = [];
         self.inspectedItem = null;
         self.updateCartUI();
@@ -1418,8 +1418,8 @@ MedHub.billing = {
     if (stockCheck.tracked && (stockCheck.totalStock <= 0 || stockCheck.remaining < 1)) {
       MedHub.toast(
         stockCheck.totalStock <= 0
-          ? `⛔ ${med.name} Out of Stock hai (Stock: 0) — billing me add nahi ho sakta!`
-          : `⚠️ ${med.name} ka aur stock available nahi hai (Remaining: ${stockCheck.remaining})!`,
+          ? `⛔ ${med.name} is Out of Stock (Stock: 0) and cannot be added to billing!`
+          : `⚠️ No more stock available for ${med.name} (Remaining: ${stockCheck.remaining})!`,
         "error"
       );
       return;
@@ -1475,7 +1475,7 @@ MedHub.billing = {
       ? MedHub.requiresDoctorForSchedule(med.drug_schedule)
       : (/\bH1\b|\bNRX\b|SCHEDULE[\s\-]*G\b/i.test(String(med.drug_schedule || "")));
     if (isMandatoryDocSch) {
-      MedHub.toast(`⚠️ ${med.name} (${med.drug_schedule}) ke liye Doctor Name aur 10-digit Doctor Phone fill karna zaroori hai!`, "warning");
+      MedHub.toast(`⚠️ Doctor Name and 10-digit Doctor Phone are required for ${med.name} (${med.drug_schedule})!`, "warning");
     } else if (med.drug_schedule && med.drug_schedule.includes("H")) {
       MedHub.toast(`Notice: ${med.name} is a ${med.drug_schedule} medicine. Prescribing doctor recorded.`, "info");
     }
@@ -1519,7 +1519,7 @@ MedHub.billing = {
       if (isRequired) {
         const schedules = Array.from(new Set(controlledItems.map(it => it.drug_schedule).filter(Boolean))).join(", ");
         banner.style.display = "flex";
-        banner.innerHTML = `<span>⚠️ <strong>Mandatory Compliance (${schedules}):</strong> Billing ke liye <strong>Doctor Name</strong> aur <strong>10-digit Doctor Phone Number</strong> bharna zaroori hai.</span>`;
+        banner.innerHTML = `<span>⚠️ <strong>Mandatory Compliance (${schedules}):</strong> <strong>Doctor Name</strong> and <strong>10-digit Doctor Phone Number</strong> are required for billing.</span>`;
       } else {
         banner.style.display = "none";
         banner.innerHTML = "";
@@ -1716,7 +1716,7 @@ MedHub.billing = {
   async submitBill(options = {}) {
     if (this._isSubmittingBill) return;
     if (!MedHub.state.cart.length) {
-      MedHub.toast("Cart me koi dawai nahi hai", "warning");
+      MedHub.toast("Cart has no medicines", "warning");
       return;
     }
     for (let ci = 0; ci < MedHub.state.cart.length; ci++) {
@@ -1728,8 +1728,8 @@ MedHub.billing = {
         const remFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(st.remaining, cit.pack_size || "1x10", cit).shortText : st.remaining;
         MedHub.toast(
           st.totalStock <= 0
-            ? `⛔ ${cit.name} Out of Stock hai (Stock: 0) — please cart se remove karein!`
-            : `⚠️ ${cit.name} ki billed quantity (${reqFmt}) available stock (${remFmt}) se zyada hai!`,
+            ? `⛔ ${cit.name} is Out of Stock (Stock: 0) — please remove it from the cart!`
+            : `⚠️ Billed quantity (${reqFmt}) for ${cit.name} exceeds available stock (${remFmt})!`,
           "error"
         );
         return;
@@ -1760,7 +1760,7 @@ MedHub.billing = {
           domDocName.classList?.add("marg-input-error");
           domDocName.focus?.();
         }
-        MedHub.toast(`${schNames} medicine ke liye Doctor Name fill karna zaroori hai!`, "error");
+        MedHub.toast(`Doctor Name is required for ${schNames} medicine!`, "error");
         return;
       }
       if (!/^[0-9]{10}$/.test(cleanDocPhone)) {
@@ -1768,7 +1768,7 @@ MedHub.billing = {
           domDocMobile.classList?.add("marg-input-error");
           domDocMobile.focus?.();
         }
-        MedHub.toast(`${schNames} medicine ke liye valid 10-digit Doctor Phone Number fill karna zaroori hai!`, "error");
+        MedHub.toast(`Valid 10-digit Doctor Phone Number is required for ${schNames} medicine!`, "error");
         return;
       }
     }
@@ -1865,7 +1865,7 @@ MedHub.billing = {
         this.inspectedItem = null;
         this.render(document.getElementById("page-content"));
       } else {
-        MedHub.toast(editingBill ? "Invoice update karne me samasya aayi" : "Bill save karne me samasya aayi", "error");
+        MedHub.toast(editingBill ? "Failed to update invoice" : "Failed to save bill", "error");
       }
     } finally {
       this._isSubmittingBill = false;
@@ -2005,7 +2005,7 @@ MedHub.billing = {
 
           <!-- DIRECT PRINT 1-CLICK BAR (VISIBLE WHEN NORMAL BILL ACTIVE) -->
           <div class="instant-print-banner" id="instant-print-banner">
-            <span>⚡ <strong>Direct Print Active:</strong> Press <strong>Enter ↵</strong> on keyboard ya click karein instant 1-click print ke liye.</span>
+            <span>⚡ <strong>Direct Print Active:</strong> Press <strong>Enter ↵</strong> on keyboard or click for instant 1-click print.</span>
             <button type="button" class="btn-enter-print-pill" id="btn-banner-print-now">
               ↵ Click to Print
             </button>

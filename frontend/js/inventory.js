@@ -243,7 +243,7 @@ MedHub.inventory = {
     const canEdit = MedHub.api.canShowEditControls("inventory");
     const list = this.getFilteredMedicines();
     if (!list.length) {
-      return `<tr><td colspan="${canEdit ? 10 : 9}" class="table-empty">Koi medicine nahi mili. ${canEdit ? "Nayi medicine add karein." : ""}</td></tr>`;
+      return `<tr><td colspan="${canEdit ? 10 : 9}" class="table-empty">No medicines found. ${canEdit ? "Add a new medicine." : ""}</td></tr>`;
     }
 
     return list.map((m, idx) => {
@@ -384,14 +384,14 @@ MedHub.inventory = {
         const med = self.medicinesList.find(m => String(m.id) === String(id));
         if (med) {
           if (!(await MedHub.api.requireEditSecurityAuth(`Delete ${med.name}`, "inventory"))) return;
-          if (await MedHub.confirm(`Kya aap '${med.name}' ko catalog se delete karna chahte hain?`)) {
+          if (await MedHub.confirm(`Are you sure you want to delete '${med.name}' from the catalog?`)) {
             const ok = await MedHub.api.deleteMedicine(id);
             if (ok) {
-              MedHub.toast(`'${med.name}' delete ho gaya`, "success");
+              MedHub.toast(`'${med.name}' deleted`, "success");
               self.medicinesList = await MedHub.api.getMedicines();
               self.updateStatsAndTable();
             } else {
-              MedHub.toast("Delete karne me samasya aayi", "error");
+              MedHub.toast("Failed to delete medicine", "error");
             }
           }
         }
@@ -688,7 +688,7 @@ MedHub.inventory = {
                         <td style="text-align: right; font-weight: 700;">${MedHub.rupee(r.lineTotal)}</td>
                       </tr>
                     `).join("") : `
-                      <tr><td colspan="6" class="table-empty">Abhi tak kisi patient ko yeh medicine bill nahi hui hai.</td></tr>
+                      <tr><td colspan="6" class="table-empty">No patients have been billed for this medicine yet.</td></tr>
                     `}
                   </tbody>
                 </table>
@@ -744,7 +744,7 @@ MedHub.inventory = {
               <td style="text-align: right; font-weight: 700;">${MedHub.rupee(r.lineTotal)}</td>
             </tr>
           `).join("")
-        : `<tr><td colspan="6" class="table-empty">Koi matching patient ya doctor record nahi mila.</td></tr>`;
+        : `<tr><td colspan="6" class="table-empty">No matching patient or doctor record found.</td></tr>`;
     });
     document.getElementById("btn-inv-detail-stock")?.addEventListener("click", () => this.openAddStockModal(med));
     document.getElementById("btn-inv-detail-edit")?.addEventListener("click", () => this.openEditMedicineModal(med));
@@ -848,7 +848,7 @@ MedHub.inventory = {
     const list = this.getFilteredMedicines();
 
     if (!list.length) {
-      MedHub.toast("Selected filter me download karne ke liye koi medicine nahi hai", "warning");
+      MedHub.toast("No medicines in the selected filter to download", "warning");
       return;
     }
 
@@ -1033,7 +1033,7 @@ MedHub.inventory = {
     const commit = async () => {
       const val = (input?.value || "").trim();
       if (!val) {
-        MedHub.toast(`Kripya ${labelName} ka naam darj karein`, "warning");
+        MedHub.toast(`Please enter ${labelName} name`, "warning");
         input?.focus();
         return;
       }
@@ -1053,7 +1053,7 @@ MedHub.inventory = {
         select.value = existingOpt.value;
       }
       hideWrap();
-      MedHub.toast(`${labelName} "${finalName}" add aur select ho gaya!`, "success");
+      MedHub.toast(`${labelName} "${finalName}" added and selected!`, "success");
     };
 
     saveBtn?.addEventListener("click", commit);
@@ -1414,7 +1414,7 @@ MedHub.inventory = {
         if (sellRetQty > 0 && MedHub.api.adjustMedicineSellReturn) {
           await MedHub.api.adjustMedicineSellReturn(saved, sellRetQty, { mode: "add", batchNo: batch_no });
         }
-        MedHub.toast(`Medicine "${name}" successfully catalog me add ho gayi!`, "success");
+        MedHub.toast(`Medicine "${name}" added to catalog successfully!`, "success");
         closeModal();
         // Immediately reflect newly saved medicine from live cache (zero extra network delay)
         this.medicinesList = (MedHub.state?.medicines && MedHub.state.medicines.length)
@@ -1427,7 +1427,7 @@ MedHub.inventory = {
           options.onSaved(saved);
         }
       } else {
-        MedHub.toast("Medicine save karne me dikkat aayi", "error");
+        MedHub.toast("Failed to save medicine", "error");
         saveBtn.disabled = false;
         saveBtn.innerText = "Save Medicine";
       }
@@ -1583,7 +1583,7 @@ MedHub.inventory = {
           : await MedHub.api.getMedicines();
         this.updateStatsAndTable();
       } else {
-        MedHub.toast("Stock add karne me samasya aayi", "error");
+        MedHub.toast("Failed to add stock", "error");
         if (saveBtn) {
           saveBtn.disabled = false;
           saveBtn.innerText = "Add Stock";
@@ -1943,7 +1943,7 @@ MedHub.inventory = {
           : await MedHub.api.getMedicines();
         this.updateStatsAndTable();
       } else {
-        MedHub.toast("Medicine update karne me samasya aayi", "error");
+        MedHub.toast("Failed to update medicine", "error");
         if (saveBtn) {
           saveBtn.disabled = false;
           saveBtn.innerText = "Save Changes";

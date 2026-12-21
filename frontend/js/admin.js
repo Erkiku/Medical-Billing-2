@@ -173,7 +173,7 @@ MedHub.admin = {
 
   renderStoreTableRows(list) {
     if (!list.length) {
-      return `<tr><td colspan="8" class="table-empty">Koi store nahi mila. Naya store add karne ke liye "+ Provision New Store" par click karein.</td></tr>`;
+      return `<tr><td colspan="8" class="table-empty">No store found. Click "+ Provision New Store" to add a new store.</td></tr>`;
     }
 
     return list.map((s, idx) => {
@@ -322,7 +322,7 @@ MedHub.admin = {
 
   renderStockTableRows(list) {
     if (!list.length) {
-      return `<tr><td colspan="11" class="table-empty">Koi stock match nahi hua. Search query check karein.</td></tr>`;
+      return `<tr><td colspan="11" class="table-empty">No matching stock found. Please check your search query.</td></tr>`;
     }
 
     return list.map((b, idx) => {

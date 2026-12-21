@@ -328,8 +328,8 @@ MedHub.invoices = {
     if (!list.length) {
       const selMonth = this._resolveSelectedMonth();
       const emptyMsg = (selMonth && selMonth !== "ALL" && !this.searchFilter.trim())
-        ? `${this._formatMonthLabel(selMonth, false)} me koi invoice nahi hai — pichle month ka bill dekhne ke liye upar se month select karein.`
-        : "Koi invoice nahi mila.";
+        ? `No invoices found in ${this._formatMonthLabel(selMonth, false)} — select another month above to view previous bills.`
+        : "No invoices found.";
       return `<tr><td colspan="9" class="table-empty">${emptyMsg}</td></tr>`;
     }
 
@@ -540,7 +540,7 @@ MedHub.invoices = {
         if (bill) {
           MedHub.billing.showInvoiceModal(bill);
         } else {
-          MedHub.toast("Invoice details nahi mili", "warning");
+          MedHub.toast("Invoice details not found", "warning");
         }
         return;
       }
@@ -553,7 +553,7 @@ MedHub.invoices = {
           if (!(await MedHub.api.requireEditSecurityAuth(`Sales Return for Invoice #${bill.bill_no}`, "invoices"))) return;
           self.openSalesReturnModal(bill);
         } else {
-          MedHub.toast("Invoice return karne ke liye data nahi mila", "warning");
+          MedHub.toast("Invoice data not found for return", "warning");
         }
         return;
       }
@@ -570,7 +570,7 @@ MedHub.invoices = {
             self.openEditInvoiceModal(bill);
           }
         } else {
-          MedHub.toast("Invoice edit karne ke liye data nahi mila", "warning");
+          MedHub.toast("Invoice data not found for editing", "warning");
         }
         return;
       }
@@ -580,19 +580,19 @@ MedHub.invoices = {
         const id = deleteBtn.dataset.id;
         const bill = self.billsList.find(b => String(b.id) === String(id) || String(b.bill_no) === String(id));
         if (!bill) {
-          MedHub.toast("Invoice delete karne ke liye data nahi mila", "warning");
+          MedHub.toast("Invoice data not found for deletion", "warning");
           return;
         }
         if (!(await MedHub.api.requireEditSecurityAuth(`Delete Invoice #${bill.bill_no}`, "invoices"))) return;
         const okConfirm = await MedHub.confirm(
-          `Kya aap Invoice #${bill.bill_no} (${bill.customer_name || "Walk-in Customer"}, ${MedHub.rupee(bill.grand_total)}) ko permanently delete karna chahte hain? Stock automatically restore ho jayega.`,
+          `Are you sure you want to permanently delete Invoice #${bill.bill_no} (${bill.customer_name || "Walk-in Customer"}, ${MedHub.rupee(bill.grand_total)})? Stock will be automatically restored.`,
           { confirmText: "Yes, Delete Bill" }
         );
         if (!okConfirm) return;
         await MedHub.api.deleteBill(bill.id || bill.bill_no);
         self.billsList = await MedHub.api.getBills();
         self.updateStatsAndTable();
-        MedHub.toast(`Invoice #${bill.bill_no} permanently delete ho gaya aur stock restore ho gaya.`, "success");
+        MedHub.toast(`Invoice #${bill.bill_no} permanently deleted and stock restored.`, "success");
       }
     };
     container.addEventListener("click", this._containerClickHandler);
@@ -867,7 +867,7 @@ MedHub.invoices = {
     const handleConfirmReturn = async (printNewBill = true) => {
       const calc = updateReturnSummary();
       if (calc.totalReturnQty <= 0 || !calc.returnedItems.length) {
-        MedHub.toast("Kripya kam se kam 1 medicine ki Return Qty darj karein.", "warning");
+        MedHub.toast("Please enter Return Qty for at least 1 medicine.", "warning");
         return;
       }
 
@@ -904,7 +904,7 @@ MedHub.invoices = {
           MedHub.billing.showInvoiceModal(res.newBill);
         }
       } else {
-        MedHub.toast("Sales Return process karne me samasya aayi", "error");
+        MedHub.toast("Failed to process Sales Return", "error");
         if (btnPrint) { btnPrint.disabled = false; btnPrint.innerText = "💾 Confirm Return & Generate New Bill (Print)"; }
         if (btnOnly) { btnOnly.disabled = false; btnOnly.innerText = "Save Return & Update Stock"; }
       }
@@ -993,7 +993,7 @@ MedHub.invoices = {
                   <option value="CASH" ${payModeInit === "CASH" ? "selected" : ""}>Cash</option>
                   <option value="UPI" ${payModeInit === "UPI" ? "selected" : ""}>UPI / QR</option>
                   <option value="CARD" ${payModeInit === "CARD" ? "selected" : ""}>Card</option>
-                  <option value="CREDIT" ${payModeInit === "CREDIT" ? "selected" : ""}>Udhaar / Credit</option>
+                  <option value="CREDIT" ${payModeInit === "CREDIT" ? "selected" : ""}>Credit</option>
                 </select>
               </div>
             </div>
@@ -1111,7 +1111,7 @@ MedHub.invoices = {
     const renderEditableRows = () => {
       if (!tbody) return;
       if (!editableItems.length) {
-        tbody.innerHTML = `<tr><td colspan="10" class="table-empty">Bill me kam se kam 1 medicine honi chahiye. Upar search karke add karein.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="table-empty">At least 1 medicine is required in the bill. Search above to add one.</td></tr>`;
         computeSummary();
         return;
       }
@@ -1206,7 +1206,7 @@ MedHub.invoices = {
       }
       foundMeds = await MedHub.api.searchMedicines(q);
       if (!foundMeds.length) {
-        medDrop.innerHTML = `<div class="dropdown-empty">Koi medicine nahi mili "${q}" ke liye</div>`;
+        medDrop.innerHTML = `<div class="dropdown-empty">No medicine found for "${q}"</div>`;
         medDrop.style.display = "block";
         return;
       }
@@ -1265,7 +1265,7 @@ MedHub.invoices = {
 
     const saveInvoiceChanges = async (openPrintAfter = false) => {
       if (!editableItems.length) {
-        MedHub.toast("Kam se kam 1 medicine bill me add karein", "warning");
+        MedHub.toast("Add at least 1 medicine to the bill", "warning");
         return;
       }
 
@@ -1297,12 +1297,12 @@ MedHub.invoices = {
         closeModal();
         self.billsList = await MedHub.api.getBills();
         self.updateStatsAndTable();
-        MedHub.toast(`Invoice #${bill.bill_no} successfully update ho gaya!`, "success");
+        MedHub.toast(`Invoice #${bill.bill_no} updated successfully!`, "success");
         if (openPrintAfter && MedHub.billing) {
           MedHub.billing.showInvoiceModal(finalSaved);
         }
       } else {
-        MedHub.toast("Invoice update karne me samasya aayi", "error");
+        MedHub.toast("Failed to update invoice", "error");
         if (saveBtn) { saveBtn.disabled = false; saveBtn.innerText = "Save Invoice Changes 💾"; }
         if (printBtn) { printBtn.disabled = false; }
       }

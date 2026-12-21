@@ -136,7 +136,7 @@ MedHub.reports = {
                     <td><strong>${it.quantity}</strong></td>
                     <td><span class="badge-schedule schedule-h">${it.schedule}</span></td>
                   </tr>
-                `).join("") : `<tr><td colspan="8" class="table-empty">Koi Schedule H medicine sale abhi tak record nahi hui hai.</td></tr>`}
+                `).join("") : `<tr><td colspan="8" class="table-empty">No Schedule H medicine sales recorded yet.</td></tr>`}
               </tbody>
             </table>
           </div>

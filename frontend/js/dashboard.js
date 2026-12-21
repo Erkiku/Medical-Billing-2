@@ -444,7 +444,7 @@ MedHub.dashboard = {
                     <td><span class="badge-status ${statusCls}">${statusTxt}</span></td>
                   </tr>
                 `;
-                }).join("") || `<tr><td colspan="4" class="table-empty">Koi invoice nahi mila.</td></tr>`}
+                }).join("") || `<tr><td colspan="4" class="table-empty">No invoices found.</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -475,7 +475,7 @@ MedHub.dashboard = {
                     <td><span class="badge-status ${m.status === 'out' ? 'status-out' : 'status-low'}">${m.status.toUpperCase()}</span></td>
                   </tr>
                 `;
-                }).join("") || `<tr><td colspan="4" class="table-empty">Sabhi medicines stock me hain!</td></tr>`}
+                }).join("") || `<tr><td colspan="4" class="table-empty">All medicines are in stock!</td></tr>`}
               </tbody>
             </table>
           </div>

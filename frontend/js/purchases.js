@@ -211,7 +211,7 @@ MedHub.purchases = {
   _renderPurchaseRows(canEdit) {
     const filtered = this.getFilteredPurchases();
     if (!filtered.length) {
-      return `<tr><td colspan="${canEdit ? 9 : 7}" class="table-empty">Iss month me koi purchase record nahi hai — upar se doosra month select karein ya "Record New Purchase" par click karein.</td></tr>`;
+      return `<tr><td colspan="${canEdit ? 9 : 7}" class="table-empty">No purchase records in this month — select another month above or click "Record New Purchase".</td></tr>`;
     }
     const bucketMap = new Map();
     this._getMonthBuckets(filtered).forEach(bk => bucketMap.set(bk.key, bk));
@@ -490,14 +490,14 @@ MedHub.purchases = {
         const purchase = self.purchasesList.find(p => String(p.id) === String(id) || String(p.invoice_no) === String(id));
         if (purchase) {
           if (!(await MedHub.api.requireEditSecurityAuth(`Delete Purchase #${purchase.invoice_no}`, "purchases"))) return;
-          if (await MedHub.confirm(`Kya aap Purchase Invoice '${purchase.invoice_no}' ko delete karna chahte hain?`)) {
+          if (await MedHub.confirm(`Are you sure you want to delete Purchase Invoice '${purchase.invoice_no}'?`)) {
             const ok = await MedHub.api.deletePurchase(id);
             if (ok) {
-              MedHub.toast(`Purchase Invoice #${purchase.invoice_no} delete ho gaya`, "success");
+              MedHub.toast(`Purchase Invoice #${purchase.invoice_no} deleted`, "success");
               self.purchasesList = await MedHub.api.getPurchases();
               self.render(document.getElementById("page-content"));
             } else {
-              MedHub.toast("Delete karne me samasya aayi", "error");
+              MedHub.toast("Failed to delete purchase invoice", "error");
             }
           }
         }
@@ -1340,7 +1340,7 @@ MedHub.purchases = {
           tr.remove();
           recalcSummary();
         } else {
-          MedHub.toast("Kam se kam 1 medicine item hona zaroori hai.", "warning");
+          MedHub.toast("At least 1 medicine item is required.", "warning");
         }
       });
 
@@ -1457,7 +1457,7 @@ MedHub.purchases = {
     document.getElementById("btn-pur-new-medicine")?.addEventListener("click", () => {
       const subWrap = document.getElementById("pur-sub-add-medicine-wrap");
       if (!subWrap || !MedHub.inventory?.openAddMedicineModal) {
-        MedHub.toast("Add Medicine modal uplabdh nahi hai", "error");
+        MedHub.toast("Add Medicine modal is not available", "error");
         return;
       }
 
@@ -1660,7 +1660,7 @@ MedHub.purchases = {
 
       const isLegacyGeneralEdit = isEdit && existingItems.length === 0 && Number(existingPurchase?.total_amount) > 0;
       if (items.length === 0 && !isLegacyGeneralEdit) {
-        MedHub.toast("Kripya kam se kam ek valid medicine aur quantity add karein.", "warning");
+        MedHub.toast("Please add at least one valid medicine and quantity.", "warning");
         return;
       }
 
@@ -1715,7 +1715,7 @@ MedHub.purchases = {
           self.purchasesList = await MedHub.api.getPurchases();
           self.render(document.getElementById("page-content"));
         } else {
-          MedHub.toast(isEdit ? "Purchase update karne me samasya aayi" : "Purchase save karne me samasya aayi", "error");
+          MedHub.toast(isEdit ? "Failed to update purchase" : "Failed to save purchase", "error");
         }
       } finally {
         if (savePurBtn) {
@@ -1862,7 +1862,7 @@ MedHub.purchases = {
                   }).join("") : `
                     <tr>
                       <td colspan="16" style="text-align: center; color: #64748b; padding: 18px;">
-                        Is invoice ke specific medicine items logged nahi hain. Total Invoice Amount: ₹${Number(purchase.total_amount).toFixed(2)}
+                        Specific medicine items were not logged for this invoice. Total Invoice Amount: ₹${Number(purchase.total_amount).toFixed(2)}
                       </td>
                     </tr>
                   `}
