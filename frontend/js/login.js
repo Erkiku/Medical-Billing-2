@@ -40,7 +40,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261204w" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261204x" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -48,7 +48,7 @@ MedHub.login = {
               <button type="button" id="btn-open-plans-prototype" class="login-plans-trigger-btn" title="View Monthly & Yearly Store Plans">
                 <span class="plans-btn-badge">SAVE 17%</span>
                 <span class="plans-btn-text">Monthly &amp; Yearly Plans</span>
-                <span class="plans-btn-price">₹333/mo</span>
+                <span class="plans-btn-price">₹167/mo</span>
               </button>
             ` : ''}
           </div>
@@ -807,9 +807,9 @@ MedHub.login = {
         id: "retail",
         name: "Retail Chemist",
         tag: "COST-EFFECTIVE",
-        monthly: 399,
-        yearly: 3999,
-        yearlyMonthlyEq: 333,
+        monthly: 199,
+        yearly: 1999,
+        yearlyMonthlyEq: 167,
         desc: "Best for single retail medical stores",
         features: [
           "Dedicated Store Cloud Workspace (store_id isolated)",
@@ -824,32 +824,16 @@ MedHub.login = {
         name: "Clinic + Store Pro",
         tag: "MOST POPULAR",
         featured: true,
-        monthly: 599,
-        yearly: 5999,
-        yearlyMonthlyEq: 500,
-        desc: "Ideal for busy clinics & medical counters",
+        monthly: 299,
+        yearly: 2999,
+        yearlyMonthlyEq: 250,
+        desc: "Ideal for clinics, doctors & high-growth pharmacies",
         features: [
           "Everything in Retail Chemist Plan",
           "Schedule H1 / G / NRx Doctor Validation & Logs",
           "Custom Store Print Logo on Printed Receipts",
-          "Purchases GST Ledger & Customer Credit",
-          "2-Min Auto-Lock Per-Section Security Shield"
-        ]
-      },
-      {
-        id: "wholesale",
-        name: "Wholesale & Multi-Desk",
-        tag: "HIGH VOLUME",
-        monthly: 999,
-        yearly: 9999,
-        yearlyMonthlyEq: 833,
-        desc: "Built for distributors & high-bill pharmacies",
-        features: [
-          "Everything in Clinic + Store Pro Plan",
-          "High-Volume Batch & Purchase Inward Processing",
-          "Initial Catalog Bulk Onboarding Assistance",
-          "Priority Cloud Sync & Custom Invoice Terms",
-          "Multi-Device Access for Store Operators"
+          "Purchases GST Ledger & Customer Credit Tracking",
+          "2-Min Auto-Lock Security Shield & Multi-Device Sync"
         ]
       }
     ];
