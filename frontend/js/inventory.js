@@ -453,11 +453,81 @@ MedHub.inventory = {
     });
   },
 
+  getMedicinePatientHistory(med, bills = []) {
+    if (!med || !Array.isArray(bills) || !bills.length) return [];
+    const targetId = med.id !== undefined && med.id !== null ? String(med.id) : "";
+    const normMedName = String(med.name || "").trim().toLowerCase();
+    const inferredCat = MedHub.inferMedicineCategory ? MedHub.inferMedicineCategory(med.name) : "";
+    const displayCat = (!med.category || (med.category === "Tablet" && inferredCat && inferredCat !== "Tablet"))
+      ? (inferredCat || "Tablet")
+      : med.category;
+    const defaultPack = med.pack_size || "1x10";
+    const rows = [];
+
+    for (const b of bills) {
+      if (!b || b.is_cancelled) continue;
+      const items = (Array.isArray(b.items) && b.items.length) ? b.items : (Array.isArray(b.bill_items) ? b.bill_items : []);
+      if (!items.length) continue;
+
+      const matchedItems = items.filter(it => {
+        if (!it) return false;
+        if (targetId && it.medicine_id && String(it.medicine_id) === targetId) return true;
+        const itemName = String(it.medicine_name || it.name || "").trim().toLowerCase();
+        return Boolean(normMedName && itemName && itemName === normMedName);
+      });
+      if (!matchedItems.length) continue;
+
+      const patientName = String(b.customer_name || "").trim() || "Walk-in Customer";
+      const patientMobile = String(b.customer_mobile || "").trim();
+      const doctorName = String(b.doctor_name || "").trim() || "Self / Direct";
+      const doctorPhone = String(b.doctor_phone || "").trim();
+      const billDate = b.bill_date || b.created_at || "";
+
+      for (const it of matchedItems) {
+        const qtyNum = Number(it.quantity || 0);
+        const freeNum = Math.max(0, Number(it.free_qty || 0));
+        const pStr = it.pack_size || defaultPack;
+        const qtyText = MedHub.formatUnitBreakdown
+          ? MedHub.formatUnitBreakdown(qtyNum + freeNum, pStr, { ...med, category: displayCat }).shortText
+          : `${qtyNum + freeNum}`;
+        const rateNum = Number(it.rate ?? it.mrp ?? 0);
+        const discNum = Number(it.discount_percent ?? it.discount ?? 0);
+        const lineTotal = Number(it.line_total !== undefined ? it.line_total : (qtyNum * rateNum * (1 - discNum / 100))) || 0;
+        rows.push({
+          billNo: b.bill_no ?? "—",
+          billDate,
+          patientName,
+          patientMobile,
+          doctorName,
+          doctorPhone,
+          batchNo: it.batch_no || "—",
+          qty: qtyNum + freeNum,
+          qtyText,
+          lineTotal
+        });
+      }
+    }
+
+    rows.sort((a, b) => {
+      const ta = new Date(a.billDate || 0).getTime() || 0;
+      const tb = new Date(b.billDate || 0).getTime() || 0;
+      if (tb !== ta) return tb - ta;
+      return (Number(b.billNo) || 0) - (Number(a.billNo) || 0);
+    });
+    return rows;
+  },
+
   async openMedicineDetailModal(med) {
     const modalWrap = document.getElementById("add-medicine-modal-wrap");
     if (!modalWrap || !med) return;
 
-    const batches = MedHub.api.getBatches ? await MedHub.api.getBatches(med.id) : [];
+    const [batches, bills] = await Promise.all([
+      MedHub.api.getBatches ? MedHub.api.getBatches(med.id) : Promise.resolve([]),
+      MedHub.api.getBills ? MedHub.api.getBills() : Promise.resolve([])
+    ]);
+    const patientHistory = this.getMedicinePatientHistory(med, bills);
+    const uniquePatientsCount = new Set(patientHistory.map(r => `${r.patientName.toLowerCase()}|${r.patientMobile}`)).size;
+    const totalDispensedQty = Number(patientHistory.reduce((s, r) => s + (Number(r.qty) || 0), 0).toFixed(2));
     const inferredCat = MedHub.inferMedicineCategory ? MedHub.inferMedicineCategory(med.name) : "";
     const displayCat = (!med.category || (med.category === "Tablet" && inferredCat && inferredCat !== "Tablet"))
       ? (inferredCat || "Tablet")
@@ -478,7 +548,7 @@ MedHub.inventory = {
 
     modalWrap.innerHTML = `
       <div class="modal-overlay" id="inv-detail-overlay">
-        <div class="modal-box" style="max-width: 680px; width: 94vw;">
+        <div class="modal-box" style="max-width: 780px; width: 95vw;">
           <div class="modal-header-dialog">
             <div>
               <h3 class="modal-dialog-title" style="margin: 0;">${med.name || "Medicine Details"}</h3>
@@ -571,6 +641,60 @@ MedHub.inventory = {
               </div>
             ` : ""}
 
+            <div style="margin-top: 18px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
+                <div>
+                  <h4 style="margin: 0; font-size: 13.5px; font-weight: 800; color: var(--black-deep);">
+                    Patients &amp; Prescribing Doctors History
+                  </h4>
+                  <span style="font-size: 11.5px; color: #64748b;">
+                    ${patientHistory.length
+                      ? `${patientHistory.length} bill${patientHistory.length === 1 ? "" : "s"} • ${uniquePatientsCount} patient${uniquePatientsCount === 1 ? "" : "s"} • Total ${MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(totalDispensedQty, packStr, { ...med, category: displayCat }).shortText : totalDispensedQty} dispensed`
+                      : "Patients who purchased this medicine via a doctor's prescription will appear here"}
+                  </span>
+                </div>
+                ${patientHistory.length > 0 ? `
+                  <input type="text" id="inv-med-history-search" class="input-field" placeholder="Filter patient or doctor..." style="width: 215px; padding: 6px 10px; font-size: 12px;" />
+                ` : ""}
+              </div>
+              <div style="border: 1px solid var(--cream-border); border-radius: 8px; overflow-x: auto;">
+                <table class="data-table" id="inv-med-patient-history-table" style="font-size: 12.5px;">
+                  <thead>
+                    <tr style="background: #f8fafc;">
+                      <th>Bill No</th>
+                      <th>Date</th>
+                      <th>Patient Name</th>
+                      <th>Prescribing Doctor</th>
+                      <th style="text-align: center;">Batch &amp; Qty</th>
+                      <th style="text-align: right;">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inv-med-patient-history-tbody">
+                    ${patientHistory.length ? patientHistory.map(r => `
+                      <tr>
+                        <td><strong>${r.billNo}</strong></td>
+                        <td class="cell-nowrap">${r.billDate ? MedHub.formatDate(r.billDate) : "—"}</td>
+                        <td>
+                          <strong>${r.patientName}</strong>
+                          ${r.patientMobile ? `<div class="sub-text">${r.patientMobile}</div>` : ""}
+                        </td>
+                        <td>
+                          <strong style="color: #1e40af;">${r.doctorName}</strong>
+                          ${r.doctorPhone ? `<div class="sub-text">${r.doctorPhone}</div>` : ""}
+                        </td>
+                        <td style="text-align: center;">
+                          <code>${r.batchNo}</code> • <strong style="color: #059669;">${r.qtyText}</strong>
+                        </td>
+                        <td style="text-align: right; font-weight: 700;">${MedHub.rupee(r.lineTotal)}</td>
+                      </tr>
+                    `).join("") : `
+                      <tr><td colspan="6" class="table-empty">Abhi tak kisi patient ko yeh medicine bill nahi hui hai.</td></tr>
+                    `}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="modal-dialog-footer" style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px;">
               ${canEdit ? `
                 <button type="button" class="btn-outline" id="btn-inv-detail-stock">+ Stock / Return</button>
@@ -588,6 +712,39 @@ MedHub.inventory = {
     document.getElementById("btn-inv-detail-done")?.addEventListener("click", closeDetail);
     document.getElementById("inv-detail-overlay")?.addEventListener("click", (ev) => {
       if (ev.target && ev.target.id === "inv-detail-overlay") closeDetail();
+    });
+    document.getElementById("inv-med-history-search")?.addEventListener("input", (ev) => {
+      const q = String(ev.target.value || "").trim().toLowerCase();
+      const tbody = document.getElementById("inv-med-patient-history-tbody");
+      if (!tbody) return;
+      const filtered = !q
+        ? patientHistory
+        : patientHistory.filter(r =>
+            r.patientName.toLowerCase().includes(q) ||
+            r.doctorName.toLowerCase().includes(q) ||
+            r.patientMobile.includes(q) ||
+            String(r.billNo).includes(q)
+          );
+      tbody.innerHTML = filtered.length
+        ? filtered.map(r => `
+            <tr>
+              <td><strong>${r.billNo}</strong></td>
+              <td class="cell-nowrap">${r.billDate ? MedHub.formatDate(r.billDate) : "—"}</td>
+              <td>
+                <strong>${r.patientName}</strong>
+                ${r.patientMobile ? `<div class="sub-text">${r.patientMobile}</div>` : ""}
+              </td>
+              <td>
+                <strong style="color: #1e40af;">${r.doctorName}</strong>
+                ${r.doctorPhone ? `<div class="sub-text">${r.doctorPhone}</div>` : ""}
+              </td>
+              <td style="text-align: center;">
+                <code>${r.batchNo}</code> • <strong style="color: #059669;">${r.qtyText}</strong>
+              </td>
+              <td style="text-align: right; font-weight: 700;">${MedHub.rupee(r.lineTotal)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6" class="table-empty">Koi matching patient ya doctor record nahi mila.</td></tr>`;
     });
     document.getElementById("btn-inv-detail-stock")?.addEventListener("click", () => this.openAddStockModal(med));
     document.getElementById("btn-inv-detail-edit")?.addEventListener("click", () => this.openEditMedicineModal(med));
