@@ -1,18 +1,11 @@
 // ============================================================================
 // api/subscription.js — Store Subscription Payment & Auto-Credential Provisioning
-// Supports live Razorpay (Orders API + HMAC-SHA256 verification) and UPI / Sandbox
+// Supports live Razorpay (Orders API + HMAC-SHA256 verification -> instant active login)
+// and Verified UPI UTR intake (pending Master Admin verification, zero unverified access).
 // Zero external dependencies (Node built-in crypto + fetch + Supabase PostgREST).
 // ============================================================================
 const crypto = require("crypto");
 const { sbFetch } = require("./_lib/middleware");
-
-function safeParseBody(req) {
-  if (req?.body && typeof req.body === "object") return req.body;
-  if (typeof req?.body === "string" && req.body.trim()) {
-    try { return JSON.parse(req.body); } catch (e) { return {}; }
-  }
-  return {};
-}
 
 const PLAN_CATALOG = {
   retail: {
@@ -31,11 +24,21 @@ const PLAN_CATALOG = {
   }
 };
 
+function safeParseBody(req) {
+  if (req?.body && typeof req.body === "object") return req.body;
+  if (typeof req?.body === "string" && req.body.trim()) {
+    try { return JSON.parse(req.body); } catch (e) { return {}; }
+  }
+  return {};
+}
+
 function getOrderIntegritySecret() {
   return (
     process.env.SUBSCRIPTION_ORDER_SECRET ||
     process.env.RAZORPAY_KEY_SECRET ||
-    "mededuhub_subscription_integrity_2026"
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.VERCEL_PROJECT_ID ||
+    "mededuhub_server_hmac_key"
   );
 }
 
@@ -55,6 +58,14 @@ function timingSafeHexEqual(a, b) {
   } catch (e) {
     return false;
   }
+}
+
+function isPlausibleUpiUtr(utr) {
+  const clean = String(utr || "").trim();
+  if (!/^\d{12}$/.test(clean)) return false;
+  if (/^(\d)\1{11}$/.test(clean)) return false;
+  if (clean === "123456789012" || clean === "012345678901" || clean === "987654321098") return false;
+  return true;
 }
 
 function slugifyStoreUsername(storeName) {
@@ -124,6 +135,14 @@ async function resolveUniqueUsername(storeName, requestedEmail) {
   return { username, email };
 }
 
+async function isUtrAlreadySubmitted(utr) {
+  const existing = await sbFetch("store_settings", {
+    method: "GET",
+    params: { select: "id,tagline", tagline: `ilike.*UTR:${utr}*`, limit: "1" }
+  });
+  return Array.isArray(existing.data) && existing.data.length > 0;
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -137,7 +156,6 @@ module.exports = async (req, res) => {
   const keyId = String(process.env.RAZORPAY_KEY_ID || "").trim();
   const keySecret = String(process.env.RAZORPAY_KEY_SECRET || "").trim();
   const razorpayEnabled = Boolean(keyId && keySecret);
-  const platformUpiId = String(process.env.PLATFORM_UPI_ID || "sagarmedical@upi").trim();
   const platformPayeeName = String(process.env.PLATFORM_PAYEE_NAME || "MediCare Pharma OS").trim();
 
   if (req.method === "GET") {
@@ -145,7 +163,6 @@ module.exports = async (req, res) => {
       ok: true,
       razorpayEnabled,
       razorpayKeyId: razorpayEnabled ? keyId : "",
-      platformUpiId,
       platformPayeeName,
       plans: Object.values(PLAN_CATALOG)
     });
@@ -229,10 +246,9 @@ module.exports = async (req, res) => {
     }
 
     const orderId = `MEDORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomInt(100, 999)}`;
-    const upiDeepLink = `upi://pay?pa=${encodeURIComponent(platformUpiId)}&pn=${encodeURIComponent(platformPayeeName)}&am=${amountInr}.00&cu=INR&tn=${encodeURIComponent(`MediCare ${plan.name} (${cycle}) - ${orderId}`)}`;
     return res.status(200).json({
       ok: true,
-      mode: "upi_direct",
+      mode: "upi_qr",
       keyId: "",
       orderId,
       orderToken: signOrderToken(orderId, plan.id, cycle, amountInr),
@@ -240,9 +256,7 @@ module.exports = async (req, res) => {
       amountInr,
       amountPaise,
       currency: "INR",
-      platformUpiId,
       platformPayeeName,
-      upiDeepLink,
       planId: plan.id,
       planName: plan.name,
       cycle
@@ -259,6 +273,7 @@ module.exports = async (req, res) => {
 
     let verifiedPaymentRef = "";
     let paymentMethod = String(body.paymentMethod || "").trim().toLowerCase();
+    let instantActivate = false;
 
     if (razorpayEnabled) {
       const rzpOrderId = String(body.razorpay_order_id || "").trim();
@@ -276,16 +291,19 @@ module.exports = async (req, res) => {
       }
       verifiedPaymentRef = rzpPaymentId;
       paymentMethod = "razorpay";
+      instantActivate = true;
     } else if (paymentMethod === "upi_utr") {
       const utr = String(body.paymentRef || "").trim();
-      if (!/^[A-Za-z0-9_-]{8,30}$/.test(utr)) {
-        return res.status(400).json({ ok: false, error: "Please enter a valid 8-24 character UPI UTR / Transaction Reference Number" });
+      if (!isPlausibleUpiUtr(utr)) {
+        return res.status(400).json({ ok: false, error: "Please enter your genuine 12-digit numeric UPI UTR / Transaction Reference Number" });
+      }
+      if (await isUtrAlreadySubmitted(utr)) {
+        return res.status(409).json({ ok: false, error: "This UPI UTR reference has already been submitted for another order." });
       }
       verifiedPaymentRef = utr;
-    } else if (paymentMethod === "sandbox_test") {
-      verifiedPaymentRef = `TESTPAY-${crypto.randomInt(100000, 999999)}`;
+      instantActivate = false; // Strict security: manual UPI UTR awaits Master Admin verification before activation!
     } else {
-      return res.status(400).json({ ok: false, error: "Payment confirmation reference is required" });
+      return res.status(400).json({ ok: false, error: "Verified payment confirmation is required" });
     }
 
     const storeDetails = body.storeDetails || {};
@@ -304,6 +322,10 @@ module.exports = async (req, res) => {
     const now = new Date();
     const validUntilDate = new Date(now.getTime() + (cycle === "yearly" ? 365 : 30) * 86400000);
     const validUntil = validUntilDate.toISOString();
+    const accountStatus = instantActivate ? "active" : "pending";
+    const refTag = paymentMethod === "upi_utr"
+      ? `${plan.name} (${cycle === "yearly" ? "Annual" : "Monthly"}) • UTR:${verifiedPaymentRef}`
+      : `${plan.name} (${cycle === "yearly" ? "Annual" : "Monthly"}) • RZP:${verifiedPaymentRef}`;
 
     const storeInsertPayload = {
       store_name: storeName,
@@ -313,11 +335,11 @@ module.exports = async (req, res) => {
       address,
       dl_no_20b: dlNo,
       drug_license_no: dlNo || "PENDING-DL",
-      tagline: `${plan.name} Plan (${cycle === "yearly" ? "Annual" : "Monthly"})`,
+      tagline: refTag,
       payee_name: storeName,
       bill_footer: "Medicines once sold cannot be returned. Get well soon!",
       bill_terms: "Medicines once sold cannot be returned. Get well soon!",
-      status: "active",
+      status: accountStatus,
       updated_at: now.toISOString()
     };
 
@@ -339,7 +361,7 @@ module.exports = async (req, res) => {
       password,
       full_name: pharmacistName,
       role: "admin",
-      status: "active",
+      status: accountStatus,
       store_id: createdStore.id,
       store_name: storeName,
       updated_at: now.toISOString()
@@ -356,8 +378,33 @@ module.exports = async (req, res) => {
       });
     }
 
+    if (!instantActivate) {
+      // Security: Never expose an active usable password to an unverified client submission
+      return res.status(200).json({
+        ok: true,
+        activated: false,
+        pendingVerification: true,
+        pendingSummary: {
+          storeName,
+          pharmacistName,
+          username,
+          email,
+          phone,
+          planId: plan.id,
+          planName: plan.name,
+          cycle,
+          amountPaid: amountInr,
+          paymentRef: verifiedPaymentRef,
+          status: "pending",
+          submittedAt: now.toISOString()
+        }
+      });
+    }
+
     return res.status(200).json({
       ok: true,
+      activated: true,
+      pendingVerification: false,
       provisioned: {
         storeId: createdStore.id,
         storeName,

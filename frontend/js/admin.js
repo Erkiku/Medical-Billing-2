@@ -130,7 +130,10 @@ MedHub.admin = {
               All Stores (${this.storesList.length})
             </button>
             <button type="button" class="tab-pill ${this.filterStatus === 'active' ? 'active' : ''}" data-status="active">
-              Active / Logged-in (${this.storesList.filter(s => s.status !== 'suspended').length})
+              Active (${this.storesList.filter(s => (s.status || 'active') === 'active').length})
+            </button>
+            <button type="button" class="tab-pill ${this.filterStatus === 'pending' ? 'active' : ''}" data-status="pending">
+              Pending Approval (${this.storesList.filter(s => s.status === 'pending').length})
             </button>
             <button type="button" class="tab-pill ${this.filterStatus === 'suspended' ? 'active' : ''}" data-status="suspended">
               Suspended (${this.storesList.filter(s => s.status === 'suspended').length})
@@ -177,10 +180,14 @@ MedHub.admin = {
     }
 
     return list.map((s, idx) => {
-      const isSuspended = s.status === "suspended";
+      const cleanSt = String(s.status || "active").toLowerCase();
+      const isSuspended = cleanSt === "suspended";
+      const isPending = cleanSt === "pending";
       const statusBadge = isSuspended
         ? `<span class="badge-status status-out" style="font-weight: 800;">SUSPENDED</span>`
-        : `<span class="badge-status status-in" style="font-weight: 800;">ACTIVE</span>`;
+        : (isPending
+          ? `<span class="badge-status status-low" style="font-weight: 800;">PENDING</span>`
+          : `<span class="badge-status status-in" style="font-weight: 800;">ACTIVE</span>`);
 
       // Format exact login time with 12-hour AM/PM and relative badge
       let loginDisplay = `<span style="color: #94a3b8; font-size: 12px; font-weight: 600;">⚪ Never logged in</span>`;
@@ -226,6 +233,7 @@ MedHub.admin = {
             <div style="font-size: 11.5px; color: #64748b; margin-top: 2px;">
               ${s.address || "Main Road"} ${s.city ? `· ${s.city}` : ''}
             </div>
+            ${isPending && s.tagline ? `<div style="font-size: 11px; color: #b45309; font-weight: 700; margin-top: 2px;">${s.tagline}</div>` : ''}
           </td>
           <td>
             <strong>${s.pharmacist_name || "Pharmacist Admin"}</strong>
@@ -240,8 +248,8 @@ MedHub.admin = {
           <td class="cell-nowrap">${s.phone || "—"}</td>
           <td class="cell-nowrap">${statusBadge}</td>
           <td class="cell-nowrap table-actions-cell" style="justify-content: center;">
-            <button type="button" class="btn-action-stock btn-status-store" data-email="${s.user_email}" data-status="${isSuspended ? 'active' : 'suspended'}" title="${isSuspended ? 'Activate Store' : 'Suspend Store'}" style="${isSuspended ? 'color: #16a34a; background: #dcfce7;' : 'color: #ea580c; background: #ffedd5;'}">
-              ${isSuspended ? '✅ Activate' : '🔒 Suspend'}
+            <button type="button" class="btn-action-stock btn-status-store" data-email="${s.user_email}" data-status="${(isSuspended || isPending) ? 'active' : 'suspended'}" title="${isPending ? 'Approve Payment & Activate Store' : (isSuspended ? 'Activate Store' : 'Suspend Store')}" style="${(isSuspended || isPending) ? 'color: #16a34a; background: #dcfce7;' : 'color: #ea580c; background: #ffedd5;'}">
+              ${isPending ? '✅ Approve' : (isSuspended ? '✅ Activate' : '🔒 Suspend')}
             </button>
             <button type="button" class="btn-outline-sm btn-reset-pass" data-user="${s.username || s.user_email}" title="Reset Password" style="font-size: 11px;">
               🔑 Pass
@@ -391,7 +399,9 @@ MedHub.admin = {
   getFilteredStores() {
     let list = this.storesList;
     if (this.filterStatus === "active") {
-      list = list.filter(s => s.status !== "suspended");
+      list = list.filter(s => (s.status || "active") === "active");
+    } else if (this.filterStatus === "pending") {
+      list = list.filter(s => s.status === "pending");
     } else if (this.filterStatus === "suspended") {
       list = list.filter(s => s.status === "suspended");
     }

@@ -22,6 +22,7 @@ MedHub.login = {
   planProvisioned: null,
   planError: null,
   planBusy: false,
+  planPendingSummary: null,
   storeData: null,
   authError: null,
   tempAuth: {
@@ -46,7 +47,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261204y" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261204z" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -820,10 +821,11 @@ MedHub.login = {
       document.body.appendChild(wrap);
     }
 
-    if (this.planStep === "credentials" && this.planProvisioned) {
+    if ((this.planStep === "credentials" && (this.planProvisioned || this.planPendingSummary))) {
       this.planStep = "select";
       this.planOrder = null;
       this.planProvisioned = null;
+      this.planPendingSummary = null;
     }
     this.planError = null;
     this.planBusy = false;
@@ -906,6 +908,7 @@ MedHub.login = {
       const draft = self.planCustomerDraft || { storeName: "", pharmacistName: "", phone: "", email: "", dlNo: "", address: "" };
       const order = self.planOrder;
       const prov = self.planProvisioned;
+      const pend = self.planPendingSummary;
 
       let bodyHtml = "";
       if (self.planStep === "select") {
@@ -1016,16 +1019,13 @@ MedHub.login = {
         `;
       } else if (self.planStep === "payment" && order) {
         const isRazorpayLive = order.mode === "razorpay" && Boolean(order.keyId);
-        const qrSrc = !isRazorpayLive && MedHub.getUpiQrSrc
-          ? MedHub.getUpiQrSrc({ upi_id: order.platformUpiId || "sagarmedical@upi", store_name: order.platformPayeeName || "MediCare Pharma OS" }, order.amountInr, order.orderId, 160)
-          : "";
         bodyHtml = `
           <div class="sub-step-panel">
             <div class="sub-chosen-strip">
               <div>
                 <strong>${order.planName}</strong> (${order.cycle === "yearly" ? "Yearly" : "Monthly"})
                 <div style="font-size:11.5px;color:#475569;margin-top:2px;">
-                  Store: <strong>${draft.storeName}</strong> • Order ID: <code>${order.orderId}</code>
+                  Store: <strong>${draft.storeName}</strong> • Order Ref: <code>${order.orderId}</code>
                 </div>
               </div>
               <div style="text-align:right;">
@@ -1040,7 +1040,7 @@ MedHub.login = {
               <div class="sub-pay-box">
                 <h4 style="margin:0 0 6px;font-size:15px;color:#0f2557;">Pay Securely via Razorpay</h4>
                 <p style="margin:0 0 14px;font-size:12.5px;color:#475569;">
-                  Supports UPI (GPay, PhonePe, Paytm), Debit/Credit Cards &amp; NetBanking. Your Store Login Username &amp; Password will be generated automatically upon payment confirmation.
+                  Supports UPI (GPay, PhonePe, Paytm), Debit/Credit Cards &amp; NetBanking. Your Store Login Username &amp; Password will be issued immediately after payment verification.
                 </p>
                 <button type="button" class="plan-select-btn primary" id="btn-sub-razorpay-pay" style="max-width:340px;margin:0 auto;padding:12px 18px;" ${self.planBusy ? "disabled" : ""}>
                   ${self.planBusy ? "Verifying Payment & Creating Login..." : `💳 Pay ₹${Number(order.amountInr).toLocaleString("en-IN")} via Razorpay`}
@@ -1049,27 +1049,21 @@ MedHub.login = {
             ` : `
               <div class="sub-pay-upi-grid">
                 <div class="sub-qr-box">
-                  ${qrSrc ? `<img src="${qrSrc}" alt="UPI QR" style="width:152px;height:152px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;padding:6px;" />` : ""}
-                  <div style="font-size:11.5px;color:#334155;margin-top:8px;font-weight:700;">
-                    UPI ID: <code>${order.platformUpiId || "sagarmedical@upi"}</code>
-                  </div>
-                  <div style="font-size:11px;color:#64748b;margin-top:2px;">Scan via PhonePe / GPay / Paytm</div>
+                  <img src="images/subscription-upi-qr.png?v=20261204z" alt="Official Store UPI Payment QR" style="width:190px;max-width:100%;height:auto;border-radius:12px;border:1px solid #cbd5e1;background:#fff;display:block;margin:0 auto;" />
+                  <div style="font-size:11px;color:#475569;margin-top:8px;font-weight:600;">Scan using Google Pay / PhonePe / Paytm</div>
                 </div>
                 <div class="sub-utr-box">
-                  <h4 style="margin:0 0 6px;font-size:14px;color:#0f2557;">Step 3: Confirm Payment to Receive Login</h4>
-                  <p style="margin:0 0 10px;font-size:12px;color:#475569;">
-                    After paying ₹${Number(order.amountInr).toLocaleString("en-IN")}, enter your 12-digit UPI UTR / Transaction Reference below to verify and immediately generate your Store Username &amp; Password.
+                  <h4 style="margin:0 0 6px;font-size:14.5px;color:#0f2557;">Step 3: Scan &amp; Enter 12-Digit UPI UTR</h4>
+                  <p style="margin:0 0 12px;font-size:12.5px;color:#475569;line-height:1.5;">
+                    Pay exact <strong>₹${Number(order.amountInr).toLocaleString("en-IN")}</strong> on the QR code, then enter the <strong>12-digit UPI UTR / Transaction Reference</strong> from your payment app to submit your store for activation.
                   </p>
                   <div class="form-group">
-                    <label class="form-label">UPI Transaction / UTR Reference No.</label>
-                    <input type="text" id="sub-utr-input" class="input-field" placeholder="e.g. 435612987654" maxlength="30" />
+                    <label class="form-label">12-Digit UPI UTR / Reference No. <span class="req">*</span></label>
+                    <input type="text" id="sub-utr-input" class="input-field" inputmode="numeric" pattern="[0-9]{12}" placeholder="Enter 12-digit numeric UTR (e.g. 435612987654)" maxlength="12" />
                   </div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-                    <button type="button" class="plan-select-btn primary" id="btn-sub-confirm-utr" style="flex:1;min-width:190px;" ${self.planBusy ? "disabled" : ""}>
-                      ${self.planBusy ? "Activating Store..." : "✓ Confirm Payment & Get Login"}
-                    </button>
-                    <button type="button" class="btn-outline-sm" id="btn-sub-sandbox-pay" title="Test the automatic provisioning flow without real money" ${self.planBusy ? "disabled" : ""}>
-                      ⚡ Test Sandbox Payment
+                  <div style="margin-top:12px;">
+                    <button type="button" class="plan-select-btn primary" id="btn-sub-confirm-utr" style="width:100%;padding:11px 16px;" ${self.planBusy ? "disabled" : ""}>
+                      ${self.planBusy ? "Submitting for Verification..." : "✓ Submit Payment Reference for Activation"}
                     </button>
                   </div>
                 </div>
@@ -1090,7 +1084,7 @@ MedHub.login = {
               <div>
                 <h3 style="margin:0;font-size:16px;color:#065f46;">Payment Confirmed &amp; Store Activated!</h3>
                 <p style="margin:3px 0 0;font-size:12.5px;color:#047857;">
-                  <strong>${prov.storeName}</strong> (Workspace #${prov.storeId}) • ${prov.planName} (${prov.cycle === "yearly" ? "Annual" : "Monthly"} • ₹${Number(prov.amountPaid).toLocaleString("en-IN")}) • Ref: <code>${prov.paymentRef}</code> • Valid until ${validFmt}
+                  <strong>${prov.storeName}</strong> • ${prov.planName} (${prov.cycle === "yearly" ? "Annual" : "Monthly"} • ₹${Number(prov.amountPaid).toLocaleString("en-IN")}) • Ref: <code>${prov.paymentRef}</code> • Valid until ${validFmt}
                 </p>
               </div>
             </div>
@@ -1117,7 +1111,7 @@ MedHub.login = {
                 </div>
               </div>
               <div class="sub-cred-note">
-                Save these credentials safely. Your store workspace is strictly isolated to <code>store_id = ${prov.storeId}</code>, and you can reset your password anytime from Master Admin.
+                Please store these login credentials safely. You can reset your password anytime from Master Admin.
               </div>
             </div>
 
@@ -1126,6 +1120,29 @@ MedHub.login = {
               <button type="button" class="plan-select-btn primary" id="btn-sub-autologin" style="width:auto;padding:11px 22px;">
                 Sign In to ${prov.storeName} Now →
               </button>
+            </div>
+          </div>
+        `;
+      } else if (self.planStep === "credentials" && pend) {
+        bodyHtml = `
+          <div class="sub-step-panel">
+            <div class="sub-chosen-strip" style="border-color:#f59e0b;background:#fffbeb;">
+              <div>
+                <h3 style="margin:0;font-size:15.5px;color:#92400e;">⏳ Payment Submitted — Awaiting Verification</h3>
+                <p style="margin:4px 0 0;font-size:12.5px;color:#78350f;line-height:1.5;">
+                  Thank you! Your registration for <strong>${pend.storeName}</strong> (${pend.planName} • ₹${Number(pend.amountPaid).toLocaleString("en-IN")}) has been queued under UTR <code>${pend.paymentRef}</code>.
+                </p>
+              </div>
+              <span class="badge-status status-low">PENDING VERIFICATION</span>
+            </div>
+
+            <div class="sub-cred-card" style="border-color:#f59e0b;">
+              <div class="sub-cred-header">
+                <span>🔒 Security Notice</span>
+              </div>
+              <p style="margin:0;font-size:13px;color:#334155;line-height:1.6;">
+                For account security, login passwords are activated only after your UPI payment reference (<strong>${pend.paymentRef}</strong>) is verified against the merchant account. Once approved by the Administrator, sign in using your assigned Store ID <code>${pend.username}</code>.
+              </p>
             </div>
           </div>
         `;
@@ -1252,14 +1269,21 @@ MedHub.login = {
         renderPlansContent();
         const res = await MedHub.api.confirmSubscriptionAndProvision(self.planOrder, self.planCustomerDraft, paymentProof);
         self.planBusy = false;
-        if (!res || !res.ok || !res.provisioned) {
+        if (!res || !res.ok || (!res.provisioned && !res.pendingSummary)) {
           self.planError = res?.error || "Payment verification or provisioning failed.";
           renderPlansContent();
           return;
         }
-        self.planProvisioned = res.provisioned;
+        if (res.activated === true && res.provisioned) {
+          self.planProvisioned = res.provisioned;
+          self.planPendingSummary = null;
+          MedHub.toast("Payment confirmed! Store login credentials generated.", "success");
+        } else {
+          self.planProvisioned = null;
+          self.planPendingSummary = res.pendingSummary;
+          MedHub.toast("Payment reference submitted for verification.", "info");
+        }
         self.planStep = "credentials";
-        MedHub.toast("Payment confirmed! Store login credentials generated.", "success");
         renderPlansContent();
       };
 
@@ -1312,16 +1336,12 @@ MedHub.login = {
 
       wrap.querySelector("#btn-sub-confirm-utr")?.addEventListener("click", () => {
         const utr = wrap.querySelector("#sub-utr-input")?.value.trim() || "";
-        if (!/^[A-Za-z0-9_-]{8,30}$/.test(utr)) {
-          self.planError = "Please enter a valid 8-24 character UPI UTR / Transaction Reference Number.";
+        if (!/^\d{12}$/.test(utr)) {
+          self.planError = "Please enter a valid 12-digit numeric UPI UTR / Transaction Reference Number.";
           renderPlansContent();
           return;
         }
         runProvisioning({ paymentMethod: "upi_utr", paymentRef: utr });
-      });
-
-      wrap.querySelector("#btn-sub-sandbox-pay")?.addEventListener("click", () => {
-        runProvisioning({ paymentMethod: "sandbox_test", paymentRef: `TEST-${Date.now().toString(36).toUpperCase()}` });
       });
 
       const copyText = async (txt, msg) => {
