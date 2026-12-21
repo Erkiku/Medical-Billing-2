@@ -16,6 +16,12 @@ MedHub.login = {
   acceptedTerms: true,
   planCycle: "yearly",
   selectedPlanPrototype: null,
+  planStep: "select",
+  planCustomerDraft: null,
+  planOrder: null,
+  planProvisioned: null,
+  planError: null,
+  planBusy: false,
   storeData: null,
   authError: null,
   tempAuth: {
@@ -40,7 +46,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261204x" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261204y" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -792,8 +798,20 @@ MedHub.login = {
   },
 
   // --------------------------------------------------------------------------
-  // PROTOTYPE MODAL: COST-EFFECTIVE MONTHLY & YEARLY STORE PLANS
+  // STORE SUBSCRIPTION CHECKOUT -> PAYMENT CONFIRMATION -> AUTO CREDENTIALS
   // --------------------------------------------------------------------------
+  _ensureRazorpayScript() {
+    if (window.Razorpay) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.async = true;
+      s.onload = () => resolve(Boolean(window.Razorpay));
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  },
+
   openPlansModal() {
     let wrap = document.getElementById("login-plans-modal-wrap");
     if (!wrap) {
@@ -801,6 +819,14 @@ MedHub.login = {
       wrap.id = "login-plans-modal-wrap";
       document.body.appendChild(wrap);
     }
+
+    if (this.planStep === "credentials" && this.planProvisioned) {
+      this.planStep = "select";
+      this.planOrder = null;
+      this.planProvisioned = null;
+    }
+    this.planError = null;
+    this.planBusy = false;
 
     const plans = [
       {
@@ -838,84 +864,291 @@ MedHub.login = {
       }
     ];
 
+    const self = this;
     const closePlansModal = () => {
       wrap.innerHTML = "";
     };
 
+    const renderStepBar = (stepKey) => {
+      const steps = [
+        { k: "select", n: 1, lbl: "Select Plan" },
+        { k: "details", n: 2, lbl: "Store Details" },
+        { k: "payment", n: 3, lbl: "Confirm Payment" },
+        { k: "credentials", n: 4, lbl: "Get Username & Password" }
+      ];
+      const curIdx = Math.max(0, steps.findIndex(s => s.k === stepKey));
+      return `
+        <div class="sub-steps-bar">
+          ${steps.map((s, idx) => {
+            const done = idx < curIdx || stepKey === "credentials";
+            const active = idx === curIdx && stepKey !== "credentials";
+            return `
+              <div class="sub-step-item ${done ? "done" : ""} ${active ? "active" : ""}">
+                <span class="sub-step-num">${done ? "✓" : s.n}</span>
+                <span class="sub-step-lbl">${s.lbl}</span>
+              </div>
+              ${idx < steps.length - 1 ? `<div class="sub-step-line ${idx < curIdx ? "done" : ""}"></div>` : ""}
+            `;
+          }).join("")}
+        </div>
+      `;
+    };
+
     const renderPlansContent = () => {
-      const isYearly = this.planCycle !== "monthly";
-      const sel = this.selectedPlanPrototype;
+      const isYearly = self.planCycle !== "monthly";
+      const cycleKey = isYearly ? "yearly" : "monthly";
+      const sel = self.selectedPlanPrototype || {
+        id: "clinic_store",
+        name: "Clinic + Store Pro",
+        cycle: cycleKey,
+        price: isYearly ? 2999 : 299
+      };
+      const draft = self.planCustomerDraft || { storeName: "", pharmacistName: "", phone: "", email: "", dlNo: "", address: "" };
+      const order = self.planOrder;
+      const prov = self.planProvisioned;
+
+      let bodyHtml = "";
+      if (self.planStep === "select") {
+        bodyHtml = `
+          <div class="login-plans-toolbar">
+            <div class="plans-cycle-toggle" role="tablist" aria-label="Billing Cycle">
+              <button type="button" class="plans-cycle-btn ${!isYearly ? "active" : ""}" data-cycle="monthly">
+                Monthly Billing
+              </button>
+              <button type="button" class="plans-cycle-btn ${isYearly ? "active" : ""}" data-cycle="yearly">
+                Yearly Billing <span class="plans-save-chip">Save ~17% (2 Months Free)</span>
+              </button>
+            </div>
+            <span class="plans-proto-note">Step 1: Choose Your Plan</span>
+          </div>
+
+          <div class="login-plans-grid">
+            ${plans.map(p => {
+              const price = isYearly ? p.yearly : p.monthly;
+              const period = isYearly ? "/ year" : "/ month";
+              const subNote = isYearly
+                ? `Only ₹${p.yearlyMonthlyEq}/month (Save ₹${(p.monthly * 12) - p.yearly}/yr)`
+                : `Or ₹${p.yearly}/year with yearly plan`;
+              const isSelected = sel && sel.id === p.id && sel.cycle === cycleKey;
+
+              return `
+                <div class="login-plan-card ${p.featured ? "featured" : ""} ${isSelected ? "selected" : ""}">
+                  <div class="plan-card-top">
+                    <span class="plan-tag-badge">${p.tag}</span>
+                    <h3 class="plan-card-name">${p.name}</h3>
+                    <p class="plan-card-desc">${p.desc}</p>
+                    <div class="plan-price-row">
+                      <span class="plan-currency">₹</span>
+                      <span class="plan-amount">${price.toLocaleString("en-IN")}</span>
+                      <span class="plan-period">${period}</span>
+                    </div>
+                    <div class="plan-sub-note">${subNote}</div>
+                  </div>
+                  <ul class="plan-feature-list">
+                    ${p.features.map(f => `<li>✓ ${f}</li>`).join("")}
+                  </ul>
+                  <button type="button" class="plan-select-btn ${p.featured ? "primary" : ""}" data-plan-id="${p.id}">
+                    Select ${p.name} &amp; Continue →
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      } else if (self.planStep === "details") {
+        const pickedPlan = plans.find(p => p.id === sel.id) || plans[1];
+        const planPrice = isYearly ? pickedPlan.yearly : pickedPlan.monthly;
+        bodyHtml = `
+          <div class="sub-step-panel">
+            <div class="sub-chosen-strip">
+              <div>
+                <span class="sub-chosen-tag">${pickedPlan.tag}</span>
+                <strong>${pickedPlan.name}</strong> • ${isYearly ? "Yearly Billing" : "Monthly Billing"}
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <strong style="font-size:16px;color:#1d4ed8;">₹${planPrice.toLocaleString("en-IN")}</strong>
+                <button type="button" class="btn-outline-sm" id="btn-sub-back-plans">← Change Plan</button>
+              </div>
+            </div>
+
+            <form id="sub-store-details-form" class="sub-details-form">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label class="form-label">Medical Store Name <span class="req">*</span></label>
+                  <input type="text" id="sub-store-name" class="input-field" placeholder="e.g. Sagar Medical Store" value="${(draft.storeName || "").replace(/"/g, "&quot;")}" required autofocus />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Owner / Pharmacist Name <span class="req">*</span></label>
+                  <input type="text" id="sub-pharm-name" class="input-field" placeholder="e.g. Dr. Vikash Kumar" value="${(draft.pharmacistName || "").replace(/"/g, "&quot;")}" required />
+                </div>
+              </div>
+              <div class="form-row-2" style="margin-top: 12px;">
+                <div class="form-group">
+                  <label class="form-label">10-Digit Mobile / WhatsApp <span class="req">*</span></label>
+                  <input type="tel" id="sub-phone" class="input-field" placeholder="10-digit mobile" maxlength="10" value="${(draft.phone || "").replace(/"/g, "&quot;")}" required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Email Address (Optional)</label>
+                  <input type="email" id="sub-email" class="input-field" placeholder="Auto-generated if left blank" value="${(draft.email || "").replace(/"/g, "&quot;")}" />
+                </div>
+              </div>
+              <div class="form-row-2" style="margin-top: 12px;">
+                <div class="form-group">
+                  <label class="form-label">Drug License No (20B)</label>
+                  <input type="text" id="sub-dl" class="input-field" placeholder="e.g. RLF20UP2026..." value="${(draft.dlNo || "").replace(/"/g, "&quot;")}" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">City / Store Address</label>
+                  <input type="text" id="sub-address" class="input-field" placeholder="Market Road, City" value="${(draft.address || "").replace(/"/g, "&quot;")}" />
+                </div>
+              </div>
+
+              ${self.planError ? `<div class="sub-error-box">${self.planError}</div>` : ""}
+
+              <div class="sub-action-row">
+                <button type="button" class="btn-outline" id="btn-sub-back-plans-2">← Back</button>
+                <button type="submit" class="plan-select-btn primary" style="width:auto;padding:11px 22px;" ${self.planBusy ? "disabled" : ""}>
+                  ${self.planBusy ? "Creating Payment Order..." : `Proceed to Pay ₹${planPrice.toLocaleString("en-IN")} →`}
+                </button>
+              </div>
+            </form>
+          </div>
+        `;
+      } else if (self.planStep === "payment" && order) {
+        const isRazorpayLive = order.mode === "razorpay" && Boolean(order.keyId);
+        const qrSrc = !isRazorpayLive && MedHub.getUpiQrSrc
+          ? MedHub.getUpiQrSrc({ upi_id: order.platformUpiId || "sagarmedical@upi", store_name: order.platformPayeeName || "MediCare Pharma OS" }, order.amountInr, order.orderId, 160)
+          : "";
+        bodyHtml = `
+          <div class="sub-step-panel">
+            <div class="sub-chosen-strip">
+              <div>
+                <strong>${order.planName}</strong> (${order.cycle === "yearly" ? "Yearly" : "Monthly"})
+                <div style="font-size:11.5px;color:#475569;margin-top:2px;">
+                  Store: <strong>${draft.storeName}</strong> • Order ID: <code>${order.orderId}</code>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:11px;color:#64748b;font-weight:700;">AMOUNT PAYABLE</div>
+                <strong style="font-size:20px;color:#1d4ed8;">₹${Number(order.amountInr).toLocaleString("en-IN")}</strong>
+              </div>
+            </div>
+
+            ${self.planError ? `<div class="sub-error-box">${self.planError}</div>` : ""}
+
+            ${isRazorpayLive ? `
+              <div class="sub-pay-box">
+                <h4 style="margin:0 0 6px;font-size:15px;color:#0f2557;">Pay Securely via Razorpay</h4>
+                <p style="margin:0 0 14px;font-size:12.5px;color:#475569;">
+                  Supports UPI (GPay, PhonePe, Paytm), Debit/Credit Cards &amp; NetBanking. Your Store Login Username &amp; Password will be generated automatically upon payment confirmation.
+                </p>
+                <button type="button" class="plan-select-btn primary" id="btn-sub-razorpay-pay" style="max-width:340px;margin:0 auto;padding:12px 18px;" ${self.planBusy ? "disabled" : ""}>
+                  ${self.planBusy ? "Verifying Payment & Creating Login..." : `💳 Pay ₹${Number(order.amountInr).toLocaleString("en-IN")} via Razorpay`}
+                </button>
+              </div>
+            ` : `
+              <div class="sub-pay-upi-grid">
+                <div class="sub-qr-box">
+                  ${qrSrc ? `<img src="${qrSrc}" alt="UPI QR" style="width:152px;height:152px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;padding:6px;" />` : ""}
+                  <div style="font-size:11.5px;color:#334155;margin-top:8px;font-weight:700;">
+                    UPI ID: <code>${order.platformUpiId || "sagarmedical@upi"}</code>
+                  </div>
+                  <div style="font-size:11px;color:#64748b;margin-top:2px;">Scan via PhonePe / GPay / Paytm</div>
+                </div>
+                <div class="sub-utr-box">
+                  <h4 style="margin:0 0 6px;font-size:14px;color:#0f2557;">Step 3: Confirm Payment to Receive Login</h4>
+                  <p style="margin:0 0 10px;font-size:12px;color:#475569;">
+                    After paying ₹${Number(order.amountInr).toLocaleString("en-IN")}, enter your 12-digit UPI UTR / Transaction Reference below to verify and immediately generate your Store Username &amp; Password.
+                  </p>
+                  <div class="form-group">
+                    <label class="form-label">UPI Transaction / UTR Reference No.</label>
+                    <input type="text" id="sub-utr-input" class="input-field" placeholder="e.g. 435612987654" maxlength="30" />
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                    <button type="button" class="plan-select-btn primary" id="btn-sub-confirm-utr" style="flex:1;min-width:190px;" ${self.planBusy ? "disabled" : ""}>
+                      ${self.planBusy ? "Activating Store..." : "✓ Confirm Payment & Get Login"}
+                    </button>
+                    <button type="button" class="btn-outline-sm" id="btn-sub-sandbox-pay" title="Test the automatic provisioning flow without real money" ${self.planBusy ? "disabled" : ""}>
+                      ⚡ Test Sandbox Payment
+                    </button>
+                  </div>
+                </div>
+              </div>
+            `}
+
+            <div class="sub-action-row" style="margin-top:14px;">
+              <button type="button" class="btn-outline" id="btn-sub-back-details" ${self.planBusy ? "disabled" : ""}>← Edit Store Details</button>
+            </div>
+          </div>
+        `;
+      } else if (self.planStep === "credentials" && prov) {
+        const validFmt = new Date(prov.validUntil).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+        bodyHtml = `
+          <div class="sub-step-panel">
+            <div class="sub-success-banner">
+              <div class="sub-success-icon">✓</div>
+              <div>
+                <h3 style="margin:0;font-size:16px;color:#065f46;">Payment Confirmed &amp; Store Activated!</h3>
+                <p style="margin:3px 0 0;font-size:12.5px;color:#047857;">
+                  <strong>${prov.storeName}</strong> (Workspace #${prov.storeId}) • ${prov.planName} (${prov.cycle === "yearly" ? "Annual" : "Monthly"} • ₹${Number(prov.amountPaid).toLocaleString("en-IN")}) • Ref: <code>${prov.paymentRef}</code> • Valid until ${validFmt}
+                </p>
+              </div>
+            </div>
+
+            <div class="sub-cred-card">
+              <div class="sub-cred-header">
+                <span>🔐 Your Auto-Generated Store Login Credentials</span>
+                <span class="badge-status status-paid">ACTIVE</span>
+              </div>
+              <div class="sub-cred-grid">
+                <div class="sub-cred-field">
+                  <span class="sub-cred-lbl">Store Login Username</span>
+                  <div class="sub-cred-val-row">
+                    <code id="sub-cred-username" class="sub-cred-code">${prov.username}</code>
+                    <button type="button" class="btn-outline-sm" id="btn-copy-sub-user">Copy</button>
+                  </div>
+                </div>
+                <div class="sub-cred-field">
+                  <span class="sub-cred-lbl">Store Password</span>
+                  <div class="sub-cred-val-row">
+                    <code id="sub-cred-password" class="sub-cred-code">${prov.password}</code>
+                    <button type="button" class="btn-outline-sm" id="btn-copy-sub-pass">Copy</button>
+                  </div>
+                </div>
+              </div>
+              <div class="sub-cred-note">
+                Save these credentials safely. Your store workspace is strictly isolated to <code>store_id = ${prov.storeId}</code>, and you can reset your password anytime from Master Admin.
+              </div>
+            </div>
+
+            <div class="sub-action-row" style="justify-content: space-between;">
+              <button type="button" class="btn-outline" id="btn-copy-sub-both">📋 Copy Both Credentials</button>
+              <button type="button" class="plan-select-btn primary" id="btn-sub-autologin" style="width:auto;padding:11px 22px;">
+                Sign In to ${prov.storeName} Now →
+              </button>
+            </div>
+          </div>
+        `;
+      }
 
       wrap.innerHTML = `
         <div class="login-terms-overlay" id="login-plans-overlay" role="dialog" aria-modal="true" aria-labelledby="login-plans-title">
           <div class="login-plans-dialog">
             <div class="login-terms-head">
               <div>
-                <span class="login-terms-pill">PROTOTYPE • STORE SUBSCRIPTION PLANS</span>
+                <span class="login-terms-pill">STORE SUBSCRIPTION • INSTANT ACTIVATION</span>
                 <h2 id="login-plans-title" class="login-terms-title">Cost-Effective Monthly &amp; Yearly Store Plans</h2>
-                <p class="login-terms-sub">Manage your medical store securely on Cloud + Vercel — payment &amp; auto-username setup coming next</p>
+                <p class="login-terms-sub">Pay via Razorpay / UPI &amp; automatically receive your Store Login Username + Password</p>
               </div>
               <button type="button" class="login-terms-close-x" id="btn-close-plans-x" aria-label="Close">&times;</button>
             </div>
 
-            <div class="login-plans-toolbar">
-              <div class="plans-cycle-toggle" role="tablist" aria-label="Billing Cycle">
-                <button type="button" class="plans-cycle-btn ${!isYearly ? "active" : ""}" data-cycle="monthly">
-                  Monthly Billing
-                </button>
-                <button type="button" class="plans-cycle-btn ${isYearly ? "active" : ""}" data-cycle="yearly">
-                  Yearly Billing <span class="plans-save-chip">Save ~17% (2 Months Free)</span>
-                </button>
-              </div>
-              <span class="plans-proto-note">Prototype Preview • Zero Payment Charged</span>
-            </div>
-
-            <div class="login-plans-grid">
-              ${plans.map(p => {
-                const price = isYearly ? p.yearly : p.monthly;
-                const period = isYearly ? "/ year" : "/ month";
-                const subNote = isYearly
-                  ? `Only ₹${p.yearlyMonthlyEq}/month (Save ₹${(p.monthly * 12) - p.yearly}/yr)`
-                  : `Or ₹${p.yearly}/year with yearly plan`;
-                const isSelected = sel && sel.id === p.id && sel.cycle === (isYearly ? "yearly" : "monthly");
-
-                return `
-                  <div class="login-plan-card ${p.featured ? "featured" : ""} ${isSelected ? "selected" : ""}">
-                    <div class="plan-card-top">
-                      <span class="plan-tag-badge">${p.tag}</span>
-                      <h3 class="plan-card-name">${p.name}</h3>
-                      <p class="plan-card-desc">${p.desc}</p>
-                      <div class="plan-price-row">
-                        <span class="plan-currency">₹</span>
-                        <span class="plan-amount">${price.toLocaleString("en-IN")}</span>
-                        <span class="plan-period">${period}</span>
-                      </div>
-                      <div class="plan-sub-note">${subNote}</div>
-                    </div>
-                    <ul class="plan-feature-list">
-                      ${p.features.map(f => `<li>✓ ${f}</li>`).join("")}
-                    </ul>
-                    <button type="button" class="plan-select-btn ${p.featured ? "primary" : ""}" data-plan-id="${p.id}">
-                      ${isSelected ? "Selected (Prototype) ✓" : "Choose Plan (Prototype)"}
-                    </button>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-
-            ${sel ? `
-              <div class="plans-selected-banner">
-                <strong>Prototype Selection Saved:</strong> ${sel.name} (${sel.cycle === "yearly" ? `₹${sel.price}/yr` : `₹${sel.price}/mo`}) — Next step: UPI / Payment gateway &amp; automated Store Username + Password provisioning!
-              </div>
-            ` : `
-              <div class="plans-selected-banner muted">
-                Next phase: Pay via UPI / Razorpay &amp; automatically receive Store Login Username + Password.
-              </div>
-            `}
+            ${renderStepBar(self.planStep)}
+            ${bodyHtml}
 
             <div class="login-terms-foot" style="justify-content: space-between; align-items: center;">
               <span class="modal-copyright-note">${MedHub.COPYRIGHT_TEXT || "© 2026 MediCare Pharma OS. All Rights Reserved."}</span>
-              <button type="button" class="login-terms-btn-secondary" id="btn-close-plans-footer">Close Prototype</button>
+              <button type="button" class="login-terms-btn-secondary" id="btn-close-plans-footer">Close</button>
             </div>
           </div>
         </div>
@@ -924,30 +1157,209 @@ MedHub.login = {
       wrap.querySelector("#btn-close-plans-x")?.addEventListener("click", closePlansModal);
       wrap.querySelector("#btn-close-plans-footer")?.addEventListener("click", closePlansModal);
       wrap.querySelector("#login-plans-overlay")?.addEventListener("click", (ev) => {
-        if (ev.target && ev.target.id === "login-plans-overlay") closePlansModal();
+        if (ev.target && ev.target.id === "login-plans-overlay" && !self.planBusy) closePlansModal();
       });
 
       wrap.querySelectorAll(".plans-cycle-btn").forEach(btn => {
         btn.addEventListener("click", () => {
-          this.planCycle = btn.dataset.cycle === "monthly" ? "monthly" : "yearly";
+          self.planCycle = btn.dataset.cycle === "monthly" ? "monthly" : "yearly";
+          if (self.selectedPlanPrototype) {
+            const p = plans.find(x => x.id === self.selectedPlanPrototype.id) || plans[1];
+            self.selectedPlanPrototype.cycle = self.planCycle;
+            self.selectedPlanPrototype.price = self.planCycle === "yearly" ? p.yearly : p.monthly;
+          }
           renderPlansContent();
         });
       });
 
-      wrap.querySelectorAll(".plan-select-btn").forEach(btn => {
+      wrap.querySelectorAll(".plan-select-btn[data-plan-id]").forEach(btn => {
         btn.addEventListener("click", () => {
           const picked = plans.find(p => p.id === btn.dataset.planId);
           if (!picked) return;
-          const cycle = this.planCycle === "monthly" ? "monthly" : "yearly";
-          this.selectedPlanPrototype = {
+          const cycle = self.planCycle === "monthly" ? "monthly" : "yearly";
+          self.selectedPlanPrototype = {
             id: picked.id,
             name: picked.name,
             cycle,
             price: cycle === "yearly" ? picked.yearly : picked.monthly
           };
-          MedHub.toast(`Prototype: ${picked.name} (${cycle}) selected!`, "success");
+          self.planError = null;
+          self.planStep = "details";
           renderPlansContent();
         });
+      });
+
+      const backToPlans = () => {
+        self.planError = null;
+        self.planStep = "select";
+        renderPlansContent();
+      };
+      wrap.querySelector("#btn-sub-back-plans")?.addEventListener("click", backToPlans);
+      wrap.querySelector("#btn-sub-back-plans-2")?.addEventListener("click", backToPlans);
+
+      wrap.querySelector("#sub-store-details-form")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const storeName = wrap.querySelector("#sub-store-name")?.value.trim() || "";
+        const pharmacistName = wrap.querySelector("#sub-pharm-name")?.value.trim() || "";
+        const phone = (wrap.querySelector("#sub-phone")?.value || "").replace(/\D/g, "").slice(-10);
+        const email = wrap.querySelector("#sub-email")?.value.trim() || "";
+        const dlNo = wrap.querySelector("#sub-dl")?.value.trim() || "";
+        const address = wrap.querySelector("#sub-address")?.value.trim() || "";
+
+        if (storeName.length < 2 || pharmacistName.length < 2) {
+          self.planError = "Please enter valid Store Name and Pharmacist Name.";
+          renderPlansContent();
+          return;
+        }
+        if (!/^[0-9]{10}$/.test(phone)) {
+          self.planError = "Please enter a valid 10-digit mobile number.";
+          renderPlansContent();
+          return;
+        }
+
+        self.planCustomerDraft = { storeName, pharmacistName, phone, email, dlNo, address };
+        self.planBusy = true;
+        self.planError = null;
+        renderPlansContent();
+
+        const orderRes = await MedHub.api.createSubscriptionOrder({
+          planId: sel.id,
+          cycle: self.planCycle === "monthly" ? "monthly" : "yearly",
+          storeName,
+          pharmacistName,
+          phone
+        });
+        self.planBusy = false;
+        if (!orderRes || !orderRes.ok) {
+          self.planError = orderRes?.error || "Could not create payment order. Please try again.";
+          renderPlansContent();
+          return;
+        }
+        self.planOrder = orderRes;
+        self.planStep = "payment";
+        renderPlansContent();
+      });
+
+      wrap.querySelector("#btn-sub-back-details")?.addEventListener("click", () => {
+        self.planError = null;
+        self.planStep = "details";
+        renderPlansContent();
+      });
+
+      const runProvisioning = async (paymentProof) => {
+        self.planBusy = true;
+        self.planError = null;
+        renderPlansContent();
+        const res = await MedHub.api.confirmSubscriptionAndProvision(self.planOrder, self.planCustomerDraft, paymentProof);
+        self.planBusy = false;
+        if (!res || !res.ok || !res.provisioned) {
+          self.planError = res?.error || "Payment verification or provisioning failed.";
+          renderPlansContent();
+          return;
+        }
+        self.planProvisioned = res.provisioned;
+        self.planStep = "credentials";
+        MedHub.toast("Payment confirmed! Store login credentials generated.", "success");
+        renderPlansContent();
+      };
+
+      wrap.querySelector("#btn-sub-razorpay-pay")?.addEventListener("click", async () => {
+        self.planBusy = true;
+        self.planError = null;
+        renderPlansContent();
+        const loaded = await self._ensureRazorpayScript();
+        self.planBusy = false;
+        if (!loaded || !window.Razorpay) {
+          self.planError = "Unable to load Razorpay Checkout script. Please check internet connection.";
+          renderPlansContent();
+          return;
+        }
+        const rzp = new window.Razorpay({
+          key: order.keyId,
+          amount: order.amountPaise,
+          currency: order.currency || "INR",
+          name: "MediCare Pharma OS",
+          description: `${order.planName} (${order.cycle})`,
+          order_id: order.orderId,
+          prefill: {
+            name: draft.pharmacistName || draft.storeName,
+            contact: draft.phone || "",
+            email: draft.email || ""
+          },
+          theme: { color: "#1d4ed8" },
+          handler: (rzpResp) => {
+            runProvisioning({
+              paymentMethod: "razorpay",
+              razorpay_order_id: rzpResp.razorpay_order_id,
+              razorpay_payment_id: rzpResp.razorpay_payment_id,
+              razorpay_signature: rzpResp.razorpay_signature
+            });
+          },
+          modal: {
+            ondismiss: () => {
+              self.planBusy = false;
+              renderPlansContent();
+            }
+          }
+        });
+        rzp.on("payment.failed", (failResp) => {
+          self.planBusy = false;
+          self.planError = failResp?.error?.description || "Payment was declined or cancelled.";
+          renderPlansContent();
+        });
+        rzp.open();
+      });
+
+      wrap.querySelector("#btn-sub-confirm-utr")?.addEventListener("click", () => {
+        const utr = wrap.querySelector("#sub-utr-input")?.value.trim() || "";
+        if (!/^[A-Za-z0-9_-]{8,30}$/.test(utr)) {
+          self.planError = "Please enter a valid 8-24 character UPI UTR / Transaction Reference Number.";
+          renderPlansContent();
+          return;
+        }
+        runProvisioning({ paymentMethod: "upi_utr", paymentRef: utr });
+      });
+
+      wrap.querySelector("#btn-sub-sandbox-pay")?.addEventListener("click", () => {
+        runProvisioning({ paymentMethod: "sandbox_test", paymentRef: `TEST-${Date.now().toString(36).toUpperCase()}` });
+      });
+
+      const copyText = async (txt, msg) => {
+        try {
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(txt);
+          MedHub.toast(msg, "success");
+        } catch (e) {
+          MedHub.toast(txt, "info");
+        }
+      };
+      wrap.querySelector("#btn-copy-sub-user")?.addEventListener("click", () => copyText(prov.username, "Username copied!"));
+      wrap.querySelector("#btn-copy-sub-pass")?.addEventListener("click", () => copyText(prov.password, "Password copied!"));
+      wrap.querySelector("#btn-copy-sub-both")?.addEventListener("click", () => {
+        copyText(
+          `MediCare Pharma OS Store Login\nStore: ${prov.storeName}\nUsername: ${prov.username}\nPassword: ${prov.password}\nPlan: ${prov.planName} (${prov.cycle})`,
+          "Store Username & Password copied!"
+        );
+      });
+
+      wrap.querySelector("#btn-sub-autologin")?.addEventListener("click", () => {
+        const u = prov.username;
+        const p = prov.password;
+        closePlansModal();
+        const userEl = document.getElementById("login-username");
+        const passEl = document.getElementById("login-password");
+        const termsEl = document.getElementById("login-accept-terms");
+        if (termsEl) {
+          self.acceptedTerms = true;
+          termsEl.checked = true;
+        }
+        if (userEl) userEl.value = u;
+        if (passEl) passEl.value = p;
+        const form = document.getElementById("step1-auth-form");
+        if (form && typeof form.requestSubmit === "function") {
+          form.requestSubmit();
+        } else {
+          form?.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+        }
       });
     };
 

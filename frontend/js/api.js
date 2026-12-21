@@ -1952,6 +1952,183 @@ MedHub.api = {
     return newStore;
   },
 
+  _generateStoreSlug(storeName) {
+    const clean = String(storeName || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "")
+      .slice(0, 14);
+    return clean.length >= 3 ? clean : `medstore${clean}`;
+  },
+
+  _generateStrongTempPassword() {
+    const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lower = "abcdefghjkmnpqrstuvwxyz";
+    const digits = "23456789";
+    const syms = "@#$";
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+    return `${pick(upper)}${pick(lower)}${pick(lower)}${pick(syms)}${pick(digits)}${pick(digits)}${pick(digits)}${pick(digits)}${pick(upper)}`;
+  },
+
+  async createSubscriptionOrder(details) {
+    const payload = {
+      action: "create_order",
+      planId: details?.planId,
+      cycle: details?.cycle || "yearly",
+      storeName: details?.storeName || "",
+      pharmacistName: details?.pharmacistName || "",
+      phone: details?.phone || ""
+    };
+
+    try {
+      if (typeof fetch === "function") {
+        const resp = await fetch("/api/subscription", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const ct = String(resp.headers?.get?.("content-type") || "").toLowerCase();
+        if (ct.includes("application/json")) {
+          const data = await resp.json();
+          if (!resp.ok || !data?.ok) {
+            return { ok: false, error: data?.error || "Failed to initialize payment order" };
+          }
+          return data;
+        }
+      }
+    } catch (e) {}
+
+    // Offline / static preview fallback when /api/subscription is unreachable
+    const priceMap = {
+      retail: { name: "Retail Chemist", monthly: 199, yearly: 1999 },
+      clinic_store: { name: "Clinic + Store Pro", monthly: 299, yearly: 2999 }
+    };
+    const plan = priceMap[payload.planId];
+    if (!plan) return { ok: false, error: "Invalid subscription plan selected" };
+    const cycle = payload.cycle === "monthly" ? "monthly" : "yearly";
+    const amountInr = cycle === "yearly" ? plan.yearly : plan.monthly;
+    const orderId = `MEDORD-${Date.now().toString(36).toUpperCase()}`;
+    const upiId = "sagarmedical@upi";
+    const payee = "MediCare Pharma OS";
+    return {
+      ok: true,
+      mode: "upi_direct",
+      keyId: "",
+      orderId,
+      orderToken: `local_${orderId}`,
+      amountInr,
+      amountPaise: amountInr * 100,
+      currency: "INR",
+      platformUpiId: upiId,
+      platformPayeeName: payee,
+      upiDeepLink: `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payee)}&am=${amountInr}.00&cu=INR&tn=${encodeURIComponent(orderId)}`,
+      planId: payload.planId,
+      planName: plan.name,
+      cycle,
+      _localFallback: true
+    };
+  },
+
+  async confirmSubscriptionAndProvision(orderCtx, storeDetails, paymentProof) {
+    const reqBody = {
+      action: "confirm_and_provision",
+      planId: orderCtx?.planId,
+      cycle: orderCtx?.cycle || "yearly",
+      orderId: orderCtx?.orderId || "",
+      orderToken: orderCtx?.orderToken || "",
+      paymentMethod: paymentProof?.paymentMethod || "sandbox_test",
+      paymentRef: paymentProof?.paymentRef || "",
+      razorpay_order_id: paymentProof?.razorpay_order_id || "",
+      razorpay_payment_id: paymentProof?.razorpay_payment_id || "",
+      razorpay_signature: paymentProof?.razorpay_signature || "",
+      storeDetails
+    };
+
+    if (!orderCtx?._localFallback && typeof fetch === "function") {
+      try {
+        const resp = await fetch("/api/subscription", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(reqBody)
+        });
+        const ct = String(resp.headers?.get?.("content-type") || "").toLowerCase();
+        if (ct.includes("application/json")) {
+          const data = await resp.json();
+          if (!resp.ok || !data?.ok) {
+            return { ok: false, error: data?.error || "Payment verification failed" };
+          }
+          // Cache newly provisioned store + user locally too for immediate smooth sign-in
+          if (data.provisioned) {
+            const p = data.provisioned;
+            const localUsers = this._getLocalUsers();
+            localUsers.push({
+              id: Date.now(),
+              username: p.username,
+              email: p.email,
+              password: p.password,
+              full_name: p.pharmacistName,
+              role: "admin",
+              status: "active",
+              store_id: p.storeId,
+              store_name: p.storeName
+            });
+            this._saveLocalUsers(localUsers);
+          }
+          return data;
+        }
+      } catch (e) {}
+    }
+
+    // Static / offline fallback provisioning via createStoreAdmin
+    const baseSlug = this._generateStoreSlug(storeDetails?.storeName);
+    const localUsers = this._getLocalUsers();
+    const taken = new Set(localUsers.map(u => String(u.username || "").trim().toLowerCase()));
+    let username = baseSlug;
+    if (taken.has(username)) {
+      username = `${baseSlug.slice(0, 11)}_${Math.floor(10 + Math.random() * 899)}`;
+    }
+    const email = (storeDetails?.email || "").trim().toLowerCase() || `${username}@mededuhub.com`;
+    const password = this._generateStrongTempPassword();
+    const validUntil = new Date(Date.now() + (orderCtx?.cycle === "yearly" ? 365 : 30) * 86400000).toISOString();
+    const createdStore = await this.createStoreAdmin(
+      {
+        store_name: storeDetails?.storeName || "New Medical Store",
+        pharmacist_name: storeDetails?.pharmacistName || storeDetails?.storeName || "Pharmacist",
+        user_email: email,
+        phone: storeDetails?.phone || "",
+        address: storeDetails?.address || "",
+        dl_no_20b: storeDetails?.dlNo || "",
+        drug_license_no: storeDetails?.dlNo || "PENDING-DL",
+        tagline: `${orderCtx?.planName || "Store"} Plan (${orderCtx?.cycle === "yearly" ? "Annual" : "Monthly"})`,
+        bill_footer: "Medicines once sold cannot be returned. Get well soon!",
+        bill_terms: "Medicines once sold cannot be returned. Get well soon!"
+      },
+      { username, password }
+    );
+    const payRef = paymentProof?.paymentRef || `TESTPAY-${Math.floor(100000 + Math.random() * 899999)}`;
+    return {
+      ok: true,
+      provisioned: {
+        storeId: createdStore?.id || Date.now(),
+        storeName: storeDetails?.storeName || "New Medical Store",
+        pharmacistName: storeDetails?.pharmacistName || "Pharmacist",
+        username,
+        password,
+        email,
+        phone: storeDetails?.phone || "",
+        address: storeDetails?.address || "",
+        dlNo: storeDetails?.dlNo || "",
+        planId: orderCtx?.planId || "clinic_store",
+        planName: orderCtx?.planName || "Clinic + Store Pro",
+        cycle: orderCtx?.cycle || "yearly",
+        amountPaid: orderCtx?.amountInr || 2999,
+        paymentRef: payRef,
+        paymentMethod: paymentProof?.paymentMethod || "sandbox_test",
+        issuedAt: new Date().toISOString(),
+        validUntil
+      }
+    };
+  },
+
   async updateStoreAdmin(userEmailOrId, updatedData) {
     const all = this._getAllLocalStores();
     const idx = all.findIndex(s => 
