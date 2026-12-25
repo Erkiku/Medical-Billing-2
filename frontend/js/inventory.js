@@ -115,40 +115,6 @@ MedHub.inventory = {
           </div>
         </div>
 
-        <!-- STATS KPI CARDS -->
-        <div class="stats-grid" style="margin-top: 16px;">
-          <div class="stat-card stat-card-clickable" data-tab="all" id="inv-kpi-card-all" title="Show All Medicines">
-            <span class="stat-label">Total Medicines (SKUs)</span>
-            <span class="stat-value" id="inv-kpi-skus">${totalSkus}</span>
-            <span class="stat-note" id="inv-kpi-units">${totalUnits} tabs/units (${totalPacks} pks)</span>
-          </div>
-          <div class="stat-card stat-low stat-card-clickable" data-tab="low" id="inv-kpi-card-low" title="Filter Low Stock">
-            <span class="stat-label">Low Stock Alert</span>
-            <span class="stat-value" id="inv-kpi-low">${lowStockCount}</span>
-            <span class="stat-note">Reorder required soon</span>
-          </div>
-          <div class="stat-card stat-out stat-card-clickable" data-tab="out" id="inv-kpi-card-out" title="Filter Out of Stock">
-            <span class="stat-label">Out of Stock</span>
-            <span class="stat-value" id="inv-kpi-out">${outStockCount}</span>
-            <span class="stat-note">Zero units available</span>
-          </div>
-          <div class="stat-card stat-expiring stat-card-clickable ${this.currentTab === 'expiring' ? 'active-filter' : ''}" data-tab="expiring" id="inv-kpi-card-expiring" title="Click to view medicines expiring in ≤ 2 months">
-            <span class="stat-label">Expiry Alert (≤ 2 Months)</span>
-            <span class="stat-value" id="inv-kpi-expiring">${expiringSoonCount}</span>
-            <span class="stat-note">In-stock expiring ≤ 2 months</span>
-          </div>
-          <div class="stat-card stat-return stat-card-clickable ${this.currentTab === 'returns' ? 'active-filter' : ''}" data-tab="returns" id="inv-kpi-card-returns" title="Click to view medicines with Sell Returns">
-            <span class="stat-label">Sell Return (Live)</span>
-            <span class="stat-value" id="inv-kpi-returns">${retStats.totalReturnUnits ?? retStats.totalReturnPacks}</span>
-            <span class="stat-note" id="inv-kpi-returns-sub">${retStats.returnSkuCount} meds • ${MedHub.rupee(retStats.totalReturnValue)}</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Categories Configured</span>
-            <span class="stat-value" id="inv-kpi-cats">${MedHub.state.categories.length}</span>
-            <span class="stat-note">Tablets, Syrups, etc.</span>
-          </div>
-        </div>
-
         <!-- FILTER & SEARCH BAR -->
         <div class="card filter-bar-card" style="margin-top: 20px;">
           <div class="filter-bar-flex">
@@ -767,59 +733,7 @@ MedHub.inventory = {
     const lowStockCount = this.medicinesList.filter(m => m.status === "low").length;
     const outStockCount = this.medicinesList.filter(m => m.status === "out").length;
     const expiringSoonCount = this.medicinesList.filter(m => this.isMedicineExpiringSoon(m, 2)).length;
-    const totalUnits = Number(this.medicinesList.reduce((sum, m) => sum + (MedHub.convertPacksToUnits ? MedHub.convertPacksToUnits(m.available_qty, m.pack_size || "1x10") : (Number(m.available_qty) || 0)), 0).toFixed(0));
-    const totalPacks = Number(this.medicinesList.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
-    const catCount = (MedHub.state.categories && MedHub.state.categories.length) || 16;
-
-    // 2. Real-Time Update of Top KPI Cards
-    const elSkus = document.getElementById("inv-kpi-skus");
-    if (elSkus) elSkus.innerText = totalSkus;
-
-    const elUnits = document.getElementById("inv-kpi-units");
-    if (elUnits) elUnits.innerText = `${totalUnits} tabs/units (${totalPacks} pks)`;
-
-    const elLow = document.getElementById("inv-kpi-low");
-    if (elLow) elLow.innerText = lowStockCount;
-
-    const elOut = document.getElementById("inv-kpi-out");
-    if (elOut) elOut.innerText = outStockCount;
-
-    const elExpiring = document.getElementById("inv-kpi-expiring");
-    if (elExpiring) elExpiring.innerText = expiringSoonCount;
-
-    const elReturns = document.getElementById("inv-kpi-returns");
-    if (elReturns) elReturns.innerText = retStats.totalReturnUnits ?? retStats.totalReturnPacks;
-    const elReturnsSub = document.getElementById("inv-kpi-returns-sub");
-    if (elReturnsSub) elReturnsSub.innerText = `${retStats.returnSkuCount} meds • ${MedHub.rupee(retStats.totalReturnValue)}`;
-
-    const elCats = document.getElementById("inv-kpi-cats");
-    if (elCats) elCats.innerText = catCount;
-
-    // Fallback query selector for stats cards
-    const statCards = document.querySelectorAll(".inventory-page-wrap .stat-card");
-    if (statCards.length >= 6) {
-      const v0 = statCards[0].querySelector(".stat-value");
-      const n0 = statCards[0].querySelector(".stat-note");
-      if (v0) v0.innerText = totalSkus;
-      if (n0) n0.innerText = `${totalUnits} tabs/units (${totalPacks} pks)`;
-
-      const v1 = statCards[1].querySelector(".stat-value");
-      if (v1) v1.innerText = lowStockCount;
-
-      const v2 = statCards[2].querySelector(".stat-value");
-      if (v2) v2.innerText = outStockCount;
-
-      const v3 = statCards[3].querySelector(".stat-value");
-      if (v3) v3.innerText = expiringSoonCount;
-
-      const v4 = statCards[4].querySelector(".stat-value");
-      if (v4) v4.innerText = retStats.totalReturnPacks;
-
-      const v5 = statCards[5].querySelector(".stat-value");
-      if (v5) v5.innerText = catCount;
-    }
-
-    // 3. Real-Time Update of Tab Pills (All, Low Stock, Out of Stock, Expiry <= 2M, Sell Return)
+    // 2. Real-Time Update of Tab Pills (All, Low Stock, Out of Stock, Expiry <= 2M, Sell Return)
     const tabAll = document.getElementById("inv-tab-all") || document.querySelector('.tab-pill[data-tab="all"]');
     const tabLow = document.getElementById("inv-tab-low") || document.querySelector('.tab-pill[data-tab="low"]');
     const tabOut = document.getElementById("inv-tab-out") || document.querySelector('.tab-pill[data-tab="out"]');

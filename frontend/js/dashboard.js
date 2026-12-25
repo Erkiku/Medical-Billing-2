@@ -257,7 +257,9 @@ MedHub.dashboard = {
       return { ...m, status };
     });
 
-    const lowStockCount = normalizedMeds.filter(m => m.status === "low" || m.status === "out").length;
+    const lowOnlyCount = normalizedMeds.filter(m => m.status === "low").length;
+    const outStockCount = normalizedMeds.filter(m => m.status === "out").length;
+    const lowStockCount = lowOnlyCount + outStockCount;
     const totalPacks = Number(normalizedMeds.reduce((sum, m) => sum + (Number(m.available_qty) || 0), 0).toFixed(2));
     const totalUnits = Number(normalizedMeds.reduce((sum, m) => sum + (MedHub.convertPacksToUnits ? MedHub.convertPacksToUnits(m.available_qty, m.pack_size || "1x10") : (Number(m.available_qty) || 0)), 0).toFixed(0));
     const expiringSoonCount = normalizedMeds.filter(m =>
@@ -265,6 +267,7 @@ MedHub.dashboard = {
       MedHub.isExpiringWithinMonths &&
       MedHub.isExpiringWithinMonths(m.nearest_expiry, 2, refDate)
     ).length;
+    const categoriesCount = (MedHub.state?.categories && MedHub.state.categories.length) || 0;
 
     const sortedBills = [...activeBills].sort((a, b) => {
       const bnDiff = (Number(b.bill_no) || 0) - (Number(a.bill_no) || 0);
@@ -276,6 +279,9 @@ MedHub.dashboard = {
     const sellReturnStats = (MedHub.api && typeof MedHub.api.getSellReturnStats === "function")
       ? MedHub.api.getSellReturnStats(medicines, purchases, bills)
       : { totalReturnPacks: 0, totalReturnUnits: 0, totalReturnValue: 0, returnSkuCount: 0 };
+    const nrxStats = (MedHub.api && typeof MedHub.api.getNrxDispenseStats === "function")
+      ? MedHub.api.getNrxDispenseStats(bills)
+      : { peopleCount: 0, billCount: 0, totalUnits: 0 };
 
     return {
       totalSales: Number(totalSales.toFixed(2)),
@@ -290,6 +296,9 @@ MedHub.dashboard = {
       monthLabel,
       billCount: activeBills.length,
       lowStockCount,
+      lowOnlyCount,
+      outStockCount,
+      categoriesCount,
       totalPacks,
       totalUnits,
       expiringSoonCount,
@@ -297,6 +306,9 @@ MedHub.dashboard = {
       sellReturnUnits: sellReturnStats.totalReturnUnits ?? sellReturnStats.totalReturnPacks ?? 0,
       sellReturnValue: sellReturnStats.totalReturnValue || 0,
       sellReturnSkus: sellReturnStats.returnSkuCount || 0,
+      nrxPeopleCount: nrxStats.peopleCount || 0,
+      nrxBillCount: nrxStats.billCount || 0,
+      nrxUnits: nrxStats.totalUnits || 0,
       normalizedMeds,
       sortedBills
     };
@@ -373,25 +385,45 @@ MedHub.dashboard = {
             <span class="stat-value" id="dash-kpi-total">${MedHub.rupee(stats.totalSales)}</span>
             <span class="stat-note">${stats.billCount} invoices • Recd ${MedHub.rupee(stats.totalCollected)}</span>
           </div>
-          <div class="stat-card stat-card-clickable" id="dash-kpi-card-meds" data-nav="inventory" title="Open Medicine Inventory">
-            <span class="stat-label">Catalog Medicines</span>
+          <div class="stat-card stat-card-clickable" id="dash-kpi-card-meds" data-nav="inventory" data-inv-tab="all" title="Show All Medicines in Stock">
+            <span class="stat-label">Total Medicines (SKUs)</span>
             <span class="stat-value" id="dash-kpi-meds">${stats.normalizedMeds.length}</span>
-            <span class="stat-note">${stats.totalUnits} tabs/units (${stats.totalPacks} pks) • ${stats.expiringSoonCount} exp ≤ 2M</span>
+            <span class="stat-note">${stats.totalUnits} tabs/units (${stats.totalPacks} pks)</span>
           </div>
-          <div class="stat-card ${stats.lowStockCount > 0 ? 'stat-low' : ''} stat-card-clickable" id="dash-kpi-card-low" data-nav="inventory" title="View Low & Out of Stock">
-            <span class="stat-label">Low / Out of Stock</span>
-            <span class="stat-value" id="dash-kpi-low">${stats.lowStockCount}</span>
-            <span class="stat-note">Needs urgent reorder</span>
+          <div class="stat-card ${stats.lowOnlyCount > 0 ? 'stat-low' : ''} stat-card-clickable" id="dash-kpi-card-low" data-nav="inventory" data-inv-tab="low" title="Filter Low Stock">
+            <span class="stat-label">Low Stock Alert</span>
+            <span class="stat-value" id="dash-kpi-low">${stats.lowOnlyCount}</span>
+            <span class="stat-note">Reorder required soon</span>
+          </div>
+          <div class="stat-card ${stats.outStockCount > 0 ? 'stat-out' : ''} stat-card-clickable" id="dash-kpi-card-out" data-nav="inventory" data-inv-tab="out" title="Filter Out of Stock">
+            <span class="stat-label">Out of Stock</span>
+            <span class="stat-value" id="dash-kpi-out">${stats.outStockCount}</span>
+            <span class="stat-note">Zero units available</span>
+          </div>
+          <div class="stat-card stat-expiring stat-card-clickable" id="dash-kpi-card-expiring" data-nav="inventory" data-inv-tab="expiring" title="Click to view medicines expiring in ≤ 2 months">
+            <span class="stat-label">Expiry Alert (≤ 2 Months)</span>
+            <span class="stat-value" id="dash-kpi-expiring">${stats.expiringSoonCount}</span>
+            <span class="stat-note">In-stock expiring ≤ 2 months</span>
+          </div>
+          <div class="stat-card stat-return stat-card-clickable" id="dash-kpi-card-sell-return" data-nav="inventory" data-inv-tab="returns" title="View Live Sell Returns in Medicines & Stock">
+            <span class="stat-label">Sell Return (Live)</span>
+            <span class="stat-value" id="dash-kpi-sell-return">${stats.sellReturnQty}</span>
+            <span class="stat-note">${stats.sellReturnSkus} med${stats.sellReturnSkus === 1 ? "" : "s"} • ${stats.sellReturnUnits} tabs/units • Value ${MedHub.rupee(stats.sellReturnValue)}</span>
+          </div>
+          <div class="stat-card stat-card-clickable" id="dash-kpi-card-cats" data-nav="inventory" data-inv-tab="all" title="Configured Medicine Categories">
+            <span class="stat-label">Categories Configured</span>
+            <span class="stat-value" id="dash-kpi-cats">${stats.categoriesCount}</span>
+            <span class="stat-note">Tablets, Syrups, etc.</span>
           </div>
           <div class="stat-card ${stats.totalDue > 0 ? 'stat-out' : ''} stat-card-clickable" id="dash-kpi-card-dues" data-nav="ledger" title="View Customer Credit Ledger">
             <span class="stat-label">Customer Dues (Credit)</span>
             <span class="stat-value" id="dash-kpi-dues">${MedHub.rupee(stats.totalDue)}</span>
             <span class="stat-note">Credit pending collection</span>
           </div>
-          <div class="stat-card stat-return stat-card-clickable" id="dash-kpi-card-sell-return" data-nav="inventory" data-inv-tab="returns" title="View Live Sell Returns in Medicines & Stock">
-            <span class="stat-label">Sell Return (Live)</span>
-            <span class="stat-value" id="dash-kpi-sell-return">${stats.sellReturnQty}</span>
-            <span class="stat-note">${stats.sellReturnSkus} med${stats.sellReturnSkus === 1 ? "" : "s"} • ${stats.sellReturnUnits} tabs/units • Value ${MedHub.rupee(stats.sellReturnValue)}</span>
+          <div class="stat-card stat-card-clickable" id="dash-kpi-card-nrx" data-nav="reports" title="View NRx Dispensed Register & People Count">
+            <span class="stat-label">NRx Dispensed (People)</span>
+            <span class="stat-value" id="dash-kpi-nrx-people" style="color:#7c3aed;">${stats.nrxPeopleCount}</span>
+            <span class="stat-note">${stats.nrxBillCount} NRx bill${stats.nrxBillCount === 1 ? "" : "s"} • ${stats.nrxUnits} units</span>
           </div>
         </div>
         ` : ""}

@@ -16,6 +16,10 @@ MedHub.reports = {
     const cgst = totalGst / 2;
     const sgst = totalGst / 2;
 
+    const nrxStats = MedHub.api?.getNrxDispenseStats
+      ? MedHub.api.getNrxDispenseStats(bills)
+      : { peopleCount: 0, billCount: 0, totalUnits: 0 };
+
     // Filter Schedule H / H1 / G / NRx items across bills
     const scheduleHItems = [];
     bills.forEach(b => {
@@ -30,6 +34,8 @@ MedHub.reports = {
             patient_address: b.patient_address,
             doctor_name: b.doctor_name,
             doctor_phone: b.doctor_phone || "",
+            nrx_ref: b.nrx_meta?.nrx_ref || "",
+            is_nrx: MedHub.api?.isNrxSchedule ? MedHub.api.isNrxSchedule(it.drug_schedule) : /\bNRX\b|NARCOTIC/i.test(String(it.drug_schedule || "")),
             medicine_name: it.medicine_name || it.name,
             salt: it.salt_composition || "",
             batch_no: it.batch_no,
@@ -99,10 +105,13 @@ MedHub.reports = {
         <div class="card table-card" style="margin-top: 24px;">
           <div class="card-header-flex" style="margin-bottom: 12px;">
             <div>
-              <h3 class="card-title">Schedule H & H1 Rx Drug Audit Register</h3>
-              <p class="sub-text">Mandatory register for Drugs & Cosmetics Rules inspection</p>
+              <h3 class="card-title">Schedule H, H1 &amp; NRx Drug Audit Register</h3>
+              <p class="sub-text">Mandatory register for Drugs & Cosmetics Rules inspection • <strong>NRx Dispensed to ${nrxStats.peopleCount} ${nrxStats.peopleCount === 1 ? "Person" : "People"}</strong></p>
             </div>
-            <span class="badge-status status-low">${scheduleHItems.length} Rx Transactions</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge-status" style="background:#f3e8ff;color:#6d28d9;font-weight:800;" id="reports-nrx-people-badge">👥 NRx: ${nrxStats.peopleCount} People (${nrxStats.totalUnits} units)</span>
+              <span class="badge-status status-low">${scheduleHItems.length} Rx Transactions</span>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -110,9 +119,10 @@ MedHub.reports = {
                 <tr>
                   <th>Bill No</th>
                   <th>Date</th>
-                  <th>Patient Name & Address</th>
+                  <th>Patient Name &amp; Address</th>
                   <th>Prescribing Doctor</th>
-                  <th>Medicine Name & Salt</th>
+                  <th>Medicine Name &amp; Salt</th>
+                  <th>NRx Rx / ID Ref</th>
                   <th>Batch</th>
                   <th>Qty</th>
                   <th>Schedule</th>
@@ -127,16 +137,20 @@ MedHub.reports = {
                       <strong>${it.customer_name || "Patient"}</strong>
                       ${it.patient_address ? `<div class="sub-text">${it.patient_address}</div>` : ""}
                     </td>
-                    <td>${it.doctor_name || "Dr. Rajesh Sharma"}</td>
+                    <td>
+                      <strong>${it.doctor_name || "Self / Direct"}</strong>
+                      ${it.doctor_phone ? `<div class="sub-text">${it.doctor_phone}</div>` : ""}
+                    </td>
                     <td>
                       <strong>${it.medicine_name}</strong>
                       ${it.salt ? `<div class="sub-text">${it.salt}</div>` : ""}
                     </td>
+                    <td>${it.nrx_ref ? `<span class="badge-code">${it.nrx_ref}</span>` : "—"}</td>
                     <td><span class="badge-code">${it.batch_no || "BT-01"}</span></td>
                     <td><strong>${it.quantity}</strong></td>
                     <td><span class="badge-schedule schedule-h">${it.schedule}</span></td>
                   </tr>
-                `).join("") : `<tr><td colspan="8" class="table-empty">No Schedule H medicine sales recorded yet.</td></tr>`}
+                `).join("") : `<tr><td colspan="9" class="table-empty">No Schedule H / NRx medicine sales recorded yet.</td></tr>`}
               </tbody>
             </table>
           </div>

@@ -1345,7 +1345,29 @@ MedHub.purchases = {
       });
 
       calcRow();
+      if (!prefill) {
+        const scrollTask = () => {
+          tr.scrollIntoView?.({ block: "center", behavior: "smooth" });
+          if (typeof document !== "undefined" && document.activeElement === nameInput) {
+            positionMedDropdown();
+          }
+        };
+        if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollTask);
+        else scrollTask();
+      }
     };
+
+    const modalBodyScroll = modalWrap.querySelector?.(".modal-dialog-body");
+    modalBodyScroll?.addEventListener("scroll", () => {
+      const dd = document.getElementById("pur-floating-med-dropdown");
+      if (dd && dd.style.display === "block" && dd._ownerInput) {
+        const rect = dd._ownerInput.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const openAbove = spaceBelow < 180 && rect.top > 220;
+        dd.style.top = openAbove ? "auto" : `${rect.bottom + 4}px`;
+        dd.style.bottom = openAbove ? `${window.innerHeight - rect.top + 4}px` : "auto";
+      }
+    }, { passive: true });
 
     let billDiscountType = initExtraDiscType;
     const billDiscInput = document.getElementById("pur-bill-discount");
@@ -1488,6 +1510,7 @@ MedHub.purchases = {
               const packB = targetRow.querySelector(".pur-item-pack-b");
 
               if (nameInp) nameInp.value = savedMed.name;
+              targetRow.scrollIntoView?.({ block: "center", behavior: "smooth" });
               if (hsnInp && savedMed.hsn_code) hsnInp.value = savedMed.hsn_code;
               if (mrpInp && savedMed.mrp) mrpInp.value = savedMed.mrp;
               if (rateInp && savedMed.purchase_price) rateInp.value = savedMed.purchase_price;
@@ -1559,7 +1582,10 @@ MedHub.purchases = {
     // Add row button
     document.getElementById("btn-add-pur-item")?.addEventListener("click", () => {
       addItemRow();
-      tbody.lastElementChild?.querySelector(".pur-item-name")?.focus();
+      const newRow = tbody.lastElementChild;
+      const newInp = newRow?.querySelector(".pur-item-name");
+      newRow?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      newInp?.focus();
     });
 
     // Close Modal helper

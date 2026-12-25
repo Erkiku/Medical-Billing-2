@@ -13,6 +13,7 @@ MedHub.billing = {
   _lastBillSig: "",
   _lastBillAt: 0,
   _doctorEditedByUser: false,
+  _nrxEditedByUser: false,
 
   getEffectiveStockForMed(med, excludeCartIdx = -1) {
     if (!med) return { tracked: false, totalStock: Infinity, inCartQty: 0, remaining: Infinity, unitsPerPack: 1 };
@@ -146,6 +147,9 @@ MedHub.billing = {
     }).replace(/\//g, "-");
     const activeInspect = this.inspectedItem || MedHub.state.cart[MedHub.state.cart.length - 1] || null;
     const fillerCount = Math.max(0, 6 - MedHub.state.cart.length);
+    const nrxStats = MedHub.api?.getNrxDispenseStats ? MedHub.api.getNrxDispenseStats() : { peopleCount: 0, totalUnits: 0 };
+    const activeNrxItems = this.getNrxItems ? this.getNrxItems(MedHub.state.cart) : [];
+    const showNrxRow = activeNrxItems.length > 0;
 
     container.innerHTML = `
       <div class="billing-page-wrap marg-full-blueprint">
@@ -199,11 +203,12 @@ MedHub.billing = {
                   placeholder="Address / Town / Village"
                   value="${escAttr(MedHub.state.customer.address || "")}" />
               </div>
-              <div class="marg-party-field marg-pf-doc">
+              <div class="marg-party-field marg-pf-doc" style="position: relative;">
                 <label class="marg-pf-lbl" for="doc-name">Doctor <span class="req" id="doc-name-req" style="display:none;">*</span></label>
                 <input type="text" id="doc-name" class="marg-erp-input" autocomplete="off"
-                  placeholder="Enter the doctor name"
+                  placeholder="Enter or pick saved doctor"
                   value="${escAttr(MedHub.state.doctor.name || "")}" />
+                <div id="marg-doc-dropdown" class="marg-doc-dropdown" style="display:none;"></div>
               </div>
               <div class="marg-party-field marg-pf-doc-phone">
                 <label class="marg-pf-lbl" for="doc-mobile">Dr. Phone <span class="req" id="doc-mobile-req" style="display:none;">*</span></label>
@@ -217,6 +222,18 @@ MedHub.billing = {
               </div>
             </div>
             <div id="doc-mandatory-banner" class="marg-doc-compliance-banner" style="display:none;"></div>
+            <div id="nrx-compliance-row" class="marg-nrx-compliance-row" style="display:${showNrxRow ? "flex" : "none"};">
+              <div class="marg-nrx-input-group">
+                <label class="marg-pf-lbl" for="nrx-reg-no">NRx Rx / ID Ref <span class="req">*</span></label>
+                <input type="text" id="nrx-reg-no" class="marg-erp-input" autocomplete="off"
+                  placeholder="Enter Prescription / ID Ref No. (auto-saved for future billing)"
+                  value="${escAttr(MedHub.state.nrxRef || "")}" />
+                <span id="nrx-saved-hint" class="marg-nrx-hint"></span>
+              </div>
+              <button type="button" id="btn-nrx-people-summary" class="marg-nrx-badge-btn" title="View patients who received NRx medicine">
+                NRx Dispensed: <strong id="nrx-people-count-val">${nrxStats.peopleCount}</strong> People ▾
+              </button>
+            </div>
           </div>
 
           <!-- UNIFIED MARG ERP SPREADSHEET ENTRY + LEDGER TABLE -->
@@ -525,28 +542,128 @@ MedHub.billing = {
     const custAddress = container.querySelector("#cust-address");
     const docName = container.querySelector("#doc-name");
     const docMobile = container.querySelector("#doc-mobile");
+    const docDropdown = container.querySelector("#marg-doc-dropdown");
+    const nrxRegInput = container.querySelector("#nrx-reg-no");
+    const nrxSavedHint = container.querySelector("#nrx-saved-hint");
+    const nrxSummaryBtn = container.querySelector("#btn-nrx-people-summary");
 
     if (custName) custName.value = MedHub.state.customer.name || "";
     if (custMobile) custMobile.value = MedHub.state.customer.mobile || "";
     if (custAddress) custAddress.value = MedHub.state.customer.address || "";
     if (docName) docName.value = MedHub.state.doctor.name || "";
     if (docMobile) docMobile.value = MedHub.state.doctor.phone || "";
+    if (nrxRegInput) nrxRegInput.value = MedHub.state.nrxRef || "";
 
-    const syncCustName = (e) => { MedHub.state.customer.name = e.target.value; };
-    const syncCustMobile = (e) => { MedHub.state.customer.mobile = e.target.value; };
+    const tryPrefillNrxForCustomer = () => {
+      if (!nrxRegInput || self.getNrxItems().length === 0) return;
+      if (self._nrxEditedByUser && String(nrxRegInput.value || "").trim()) return;
+      const saved = MedHub.api?.lookupSavedNrxRef?.(MedHub.state.customer.name, MedHub.state.customer.mobile);
+      if (saved && saved.nrx_ref) {
+        nrxRegInput.value = saved.nrx_ref;
+        MedHub.state.nrxRef = saved.nrx_ref;
+        if (nrxSavedHint) nrxSavedHint.textContent = "Saved NRx record applied";
+      } else if (nrxSavedHint && !String(nrxRegInput.value || "").trim()) {
+        nrxSavedHint.textContent = "";
+      }
+    };
+
+    const renderDocDropdown = (queryText = "") => {
+      if (!docDropdown) return;
+      const savedDocs = MedHub.api?.getSavedDoctors ? MedHub.api.getSavedDoctors() : [];
+      const q = String(queryText || "").trim().toLowerCase();
+      const matches = savedDocs.filter(d =>
+        !q ||
+        String(d.name || "").toLowerCase().includes(q) ||
+        String(d.phone || "").includes(q)
+      ).slice(0, 10);
+      if (!matches.length) {
+        docDropdown.style.display = "none";
+        docDropdown.innerHTML = "";
+        return;
+      }
+      docDropdown.innerHTML = matches.map((d, idx) => `
+        <div class="marg-doc-option" data-doc-idx="${idx}">
+          <span class="marg-doc-opt-name">${d.name}</span>
+          <span class="marg-doc-opt-phone">${d.phone || "No phone"}</span>
+        </div>
+      `).join("");
+      docDropdown.style.display = "block";
+      docDropdown.querySelectorAll(".marg-doc-option").forEach(optEl => {
+        const pickDoc = (ev) => {
+          ev.preventDefault?.();
+          const picked = matches[Number(optEl.dataset.docIdx)];
+          if (!picked) return;
+          self._doctorEditedByUser = true;
+          MedHub.state.doctor.name = picked.name || "";
+          MedHub.state.doctor.phone = picked.phone || "";
+          if (docName) docName.value = picked.name || "";
+          if (docMobile) docMobile.value = picked.phone || "";
+          docName?.classList?.remove("marg-input-error");
+          docMobile?.classList?.remove("marg-input-error");
+          docDropdown.style.display = "none";
+          self.updateDoctorComplianceUI();
+        };
+        optEl.addEventListener("mousedown", pickDoc);
+        optEl.addEventListener("click", pickDoc);
+      });
+    };
+
+    const syncCustName = (e) => {
+      MedHub.state.customer.name = e.target.value;
+      tryPrefillNrxForCustomer();
+    };
+    const syncCustMobile = (e) => {
+      MedHub.state.customer.mobile = e.target.value;
+      tryPrefillNrxForCustomer();
+    };
     const syncCustAddress = (e) => { MedHub.state.customer.address = e.target.value; };
     const syncDocName = (e) => {
       this._doctorEditedByUser = true;
       MedHub.state.doctor.name = e.target.value;
       docName?.classList?.remove("marg-input-error");
+      const savedDocs = MedHub.api?.getSavedDoctors ? MedHub.api.getSavedDoctors() : [];
+      const exactDoc = savedDocs.find(d => String(d.name || "").trim().toLowerCase() === String(e.target.value || "").trim().toLowerCase());
+      if (exactDoc && exactDoc.phone && (!docMobile || !String(docMobile.value || "").trim())) {
+        MedHub.state.doctor.phone = exactDoc.phone;
+        if (docMobile) docMobile.value = exactDoc.phone;
+        docMobile?.classList?.remove("marg-input-error");
+      }
+      renderDocDropdown(e.target.value);
       self.updateDoctorComplianceUI();
     };
     const syncDocMobile = (e) => {
       this._doctorEditedByUser = true;
       MedHub.state.doctor.phone = e.target.value;
       docMobile?.classList?.remove("marg-input-error");
+      const digits = String(e.target.value || "").replace(/\D/g, "");
+      if (digits.length === 10 && (!docName || !String(docName.value || "").trim())) {
+        const savedDocs = MedHub.api?.getSavedDoctors ? MedHub.api.getSavedDoctors() : [];
+        const matched = savedDocs.find(d => String(d.phone || "").replace(/\D/g, "") === digits);
+        if (matched && matched.name) {
+          MedHub.state.doctor.name = matched.name;
+          if (docName) docName.value = matched.name;
+          docName?.classList?.remove("marg-input-error");
+        }
+      }
       self.updateDoctorComplianceUI();
     };
+
+    docName?.addEventListener("focus", () => renderDocDropdown(docName.value));
+    docName?.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && docDropdown) docDropdown.style.display = "none";
+    });
+
+    if (nrxRegInput) {
+      const syncNrxRef = (e) => {
+        self._nrxEditedByUser = true;
+        MedHub.state.nrxRef = e.target.value;
+        nrxRegInput.classList?.remove("marg-input-error");
+        if (nrxSavedHint) nrxSavedHint.textContent = e.target.value.trim() ? "Will save for future NRx bills" : "";
+      };
+      nrxRegInput.addEventListener("input", syncNrxRef);
+      nrxRegInput.addEventListener("change", syncNrxRef);
+    }
+    nrxSummaryBtn?.addEventListener("click", () => self.showNrxPeopleSummaryModal());
 
     custName?.addEventListener("input", syncCustName);
     custName?.addEventListener("change", syncCustName);
@@ -828,6 +945,42 @@ MedHub.billing = {
       }, 90);
     };
 
+    const positionProdDropdown = () => {
+      if (!prodDropdown || !prodInput || typeof prodInput.getBoundingClientRect !== "function") return;
+      const rect = prodInput.getBoundingClientRect();
+      if (!rect || (!rect.width && !rect.height)) return;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      const width = Math.min(vw - 24, Math.max(460, rect.width + 140));
+      const left = Math.max(12, Math.min(rect.left, vw - width - 12));
+      const spaceBelow = vh - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      prodDropdown.style.position = "fixed";
+      prodDropdown.style.left = `${left}px`;
+      prodDropdown.style.width = `${width}px`;
+      prodDropdown.style.zIndex = "999999";
+      if (spaceBelow < 210 && spaceAbove > spaceBelow) {
+        prodDropdown.style.top = "auto";
+        prodDropdown.style.bottom = `${Math.max(12, vh - rect.top + 4)}px`;
+        prodDropdown.style.maxHeight = `${Math.max(140, Math.min(320, spaceAbove - 8))}px`;
+      } else {
+        prodDropdown.style.bottom = "auto";
+        prodDropdown.style.top = `${Math.max(8, rect.bottom + 4)}px`;
+        prodDropdown.style.maxHeight = `${Math.max(140, Math.min(320, spaceBelow - 8))}px`;
+      }
+    };
+
+    if (this._prodScrollHandler) {
+      window.removeEventListener?.("scroll", this._prodScrollHandler, true);
+      window.removeEventListener?.("resize", this._prodScrollHandler);
+    }
+    this._prodScrollHandler = () => {
+      if (self._bindToken !== bindToken) return;
+      if (prodDropdown && prodDropdown.style.display === "block") positionProdDropdown();
+    };
+    window.addEventListener?.("scroll", this._prodScrollHandler, true);
+    window.addEventListener?.("resize", this._prodScrollHandler);
+
     // Live Search for Marg Product
     const searchMargProducts = MedHub.debounce(async (val) => {
       if (!val || val.trim().length === 0) {
@@ -836,6 +989,7 @@ MedHub.billing = {
         syncEntryInspector(null);
         return;
       }
+      prodInput?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
       const results = await MedHub.api.searchMedicines(val);
       currentSearchResults = (results || []).slice().sort((a, b) => {
         const aIn = self.getEffectiveStockForMed(a).remaining > 0 ? 1 : 0;
@@ -848,6 +1002,7 @@ MedHub.billing = {
         if (prodDropdown) {
           prodDropdown.innerHTML = `<div class="search-no-res">No medicines found for "${val}"</div>`;
           prodDropdown.style.display = "block";
+          positionProdDropdown();
         }
         return;
       }
@@ -887,6 +1042,7 @@ MedHub.billing = {
       `;
       }).join("");
       prodDropdown.style.display = "block";
+      positionProdDropdown();
 
       const highlightedEl = highlightedIndex >= 0 ? prodDropdown.querySelector(`.search-item[data-idx="${highlightedIndex}"]`) : null;
       if (highlightedEl && highlightedIndex > 0 && prodDropdown.scrollHeight > prodDropdown.clientHeight) {
@@ -1235,18 +1391,22 @@ MedHub.billing = {
       currentSearchResults = [];
       if (prodDropdown) prodDropdown.style.display = "none";
 
-      // Refocus product search input immediately for next item entry!
+      // Refocus and smoothly scroll product search bar down into view for the next entry
+      prodInput?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
       focusAndSelect(prodInput);
     };
 
     addBtn?.addEventListener("click", commitMargItem);
 
-    // Close dropdown on outside click (deduplicated across re-renders)
+    // Close dropdowns on outside click (deduplicated across re-renders)
     if (this._docClickHandler) document.removeEventListener?.("click", this._docClickHandler);
     this._docClickHandler = (e) => {
       if (self._bindToken !== bindToken) return;
-      if (!container.contains(e.target)) {
-        if (prodDropdown) prodDropdown.style.display = "none";
+      if (docDropdown && docName && e.target !== docName && !docDropdown.contains?.(e.target)) {
+        docDropdown.style.display = "none";
+      }
+      if (prodDropdown && prodInput && e.target !== prodInput && !prodDropdown.contains?.(e.target)) {
+        prodDropdown.style.display = "none";
       }
     };
     document.addEventListener("click", this._docClickHandler);
@@ -1527,12 +1687,34 @@ MedHub.billing = {
     });
   },
 
+  getNrxItems(cartItems = MedHub.state.cart) {
+    const isNrx = MedHub.api?.isNrxSchedule
+      ? (s) => MedHub.api.isNrxSchedule(s)
+      : (s) => /\bNRX\b|NARCOTIC/i.test(String(s || "").trim());
+    return (cartItems || []).filter(it => {
+      let sch = it.drug_schedule || "";
+      if (!sch || sch === "General" || sch === "General (OTC / Non-Rx)") {
+        const medCatalog = (MedHub.state.medicines || []).find(
+          m => (it.medicine_id && String(m.id) === String(it.medicine_id)) ||
+               (m.name && it.name && m.name.toLowerCase() === it.name.toLowerCase())
+        );
+        if (medCatalog && medCatalog.drug_schedule) sch = medCatalog.drug_schedule;
+      }
+      return isNrx(sch);
+    });
+  },
+
   updateDoctorComplianceUI() {
     const controlledItems = this.getControlledDoctorRequiredItems();
+    const nrxItems = this.getNrxItems();
     const isRequired = controlledItems.length > 0;
     const reqName = document.getElementById("doc-name-req");
     const reqPhone = document.getElementById("doc-mobile-req");
     const banner = document.getElementById("doc-mandatory-banner");
+    const nrxRow = document.getElementById("nrx-compliance-row");
+    const nrxRegInput = document.getElementById("nrx-reg-no");
+    const nrxSavedHint = document.getElementById("nrx-saved-hint");
+    const nrxCountEl = document.getElementById("nrx-people-count-val");
     const docNameEl = document.getElementById("doc-name");
     const docMobileEl = document.getElementById("doc-mobile");
 
@@ -1552,6 +1734,93 @@ MedHub.billing = {
         banner.innerHTML = "";
       }
     }
+    if (nrxCountEl && MedHub.api?.getNrxDispenseStats) {
+      nrxCountEl.textContent = String(MedHub.api.getNrxDispenseStats().peopleCount || 0);
+    }
+    if (nrxRow) {
+      const hasNrx = nrxItems.length > 0;
+      nrxRow.style.display = hasNrx ? "flex" : "none";
+      if (hasNrx && nrxRegInput && !String(nrxRegInput.value || "").trim()) {
+        const saved = MedHub.api?.lookupSavedNrxRef?.(MedHub.state.customer?.name, MedHub.state.customer?.mobile);
+        if (saved && saved.nrx_ref) {
+          nrxRegInput.value = saved.nrx_ref;
+          MedHub.state.nrxRef = saved.nrx_ref;
+          if (nrxSavedHint) nrxSavedHint.textContent = "Saved NRx record applied";
+        }
+      }
+    }
+  },
+
+  showNrxPeopleSummaryModal() {
+    const stats = MedHub.api?.getNrxDispenseStats ? MedHub.api.getNrxDispenseStats() : { peopleCount: 0, billCount: 0, totalUnits: 0, entries: [] };
+    let modalWrap = document.getElementById("invoice-modal-container");
+    if (!modalWrap) {
+      modalWrap = document.createElement("div");
+      modalWrap.id = "invoice-modal-container";
+      document.body.appendChild(modalWrap);
+    }
+    document.body.classList.add("modal-open");
+    const close = () => {
+      modalWrap.innerHTML = "";
+      document.body.classList.remove("modal-open");
+    };
+    const rowsHtml = stats.entries.length
+      ? stats.entries.map((ent, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${MedHub.formatDate ? MedHub.formatDate(ent.date) : (ent.date || "—")}</td>
+            <td><strong>${ent.billNo || "—"}</strong></td>
+            <td>
+              <div style="font-weight:700;color:#0f172a;">${ent.patientName || "Walk-in Customer"}</div>
+              ${ent.patientMobile ? `<div style="font-size:11px;color:#64748b;">${ent.patientMobile}</div>` : ""}
+            </td>
+            <td><span class="badge-schedule schedule-h">${ent.nrxRef || "Recorded"}</span></td>
+            <td>
+              <div>${ent.doctorName || "—"}</div>
+              ${ent.doctorPhone ? `<div style="font-size:11px;color:#64748b;">${ent.doctorPhone}</div>` : ""}
+            </td>
+            <td>${(ent.medicines || []).join(", ")}</td>
+            <td style="text-align:right;font-weight:700;">${ent.units || 0}</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="8" style="text-align:center;padding:24px;color:#64748b;">No NRx medicine dispenses recorded yet.</td></tr>`;
+
+    modalWrap.innerHTML = `
+      <div class="modal-overlay" id="nrx-summary-overlay">
+        <div class="modal-content" style="max-width:860px;width:94vw;padding:22px;max-height:85vh;display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:18px;color:#0f172a;">NRx Medicine Dispense Summary</h3>
+              <p style="margin:4px 0 0;font-size:12px;color:#64748b;">
+                Dispensed to <strong>${stats.peopleCount}</strong> unique people across <strong>${stats.billCount}</strong> bills (${stats.totalUnits} total units)
+              </p>
+            </div>
+            <button type="button" id="btn-close-nrx-summary" class="btn btn-secondary btn-sm">Close</button>
+          </div>
+          <div style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:10px;">
+            <table class="data-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Date</th>
+                  <th>Bill No</th>
+                  <th>Patient</th>
+                  <th>NRx Rx / ID Ref</th>
+                  <th>Doctor</th>
+                  <th>NRx Medicines</th>
+                  <th style="text-align:right;">Units</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+    modalWrap.querySelector("#btn-close-nrx-summary")?.addEventListener("click", close);
+    modalWrap.querySelector("#nrx-summary-overlay")?.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "nrx-summary-overlay") close();
+    });
   },
 
   updateCartUI() {
@@ -1641,6 +1910,8 @@ MedHub.billing = {
       original: bill
     };
     this._doctorEditedByUser = true;
+    this._nrxEditedByUser = Boolean(bill.nrx_meta?.nrx_ref);
+    MedHub.state.nrxRef = bill.nrx_meta?.nrx_ref || "";
     MedHub.state.customer = {
       name: resolvedCustName && resolvedCustName.toLowerCase() !== "walk-in customer" ? resolvedCustName : "",
       mobile: String(bill.customer_mobile || bill.customers?.mobile || "").trim(),
@@ -1721,7 +1992,9 @@ MedHub.billing = {
 
   cancelEditMode() {
     this._doctorEditedByUser = false;
+    this._nrxEditedByUser = false;
     MedHub.state.editingBill = null;
+    MedHub.state.nrxRef = "";
     MedHub.state.cart = [];
     MedHub.state.customer = { name: "", mobile: "", address: "" };
     MedHub.state.doctor = { name: "", phone: "", hospital: "" };
@@ -1769,15 +2042,19 @@ MedHub.billing = {
     const domCustAddress = document.getElementById("cust-address");
     const domDocName = document.getElementById("doc-name");
     const domDocMobile = document.getElementById("doc-mobile");
+    const domNrxRegNo = document.getElementById("nrx-reg-no");
     if (domCustName) MedHub.state.customer.name = domCustName.value;
     if (domCustMobile) MedHub.state.customer.mobile = domCustMobile.value;
     if (domCustAddress) MedHub.state.customer.address = domCustAddress.value;
     if (domDocName) MedHub.state.doctor.name = domDocName.value;
     if (domDocMobile) MedHub.state.doctor.phone = domDocMobile.value;
+    if (domNrxRegNo) MedHub.state.nrxRef = domNrxRegNo.value;
 
     const cleanDocName = String(MedHub.state.doctor.name || "").trim();
     const rawDocPhone = String(MedHub.state.doctor.phone || "").trim();
     const cleanDocPhone = rawDocPhone.replace(/\D/g, "");
+    const nrxItems = this.getNrxItems(MedHub.state.cart);
+    const cleanNrxRef = String(MedHub.state.nrxRef || "").trim();
 
     const controlledItems = this.getControlledDoctorRequiredItems(MedHub.state.cart);
     if (controlledItems.length > 0) {
@@ -1811,6 +2088,13 @@ MedHub.billing = {
 
     const resolvedCustomerName = String(MedHub.state.customer.name || "").trim() || "Walk-in Customer";
     const itemsSnapshot = MedHub.state.cart.map(it => ({ ...it }));
+    const nrxUnits = nrxItems.reduce((sum, it) => sum + (Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0), 0);
+    const nrxMeta = nrxItems.length > 0 ? {
+      is_nrx: true,
+      nrx_ref: cleanNrxRef,
+      medicine_names: nrxItems.map(it => it.medicine_name || it.name || "NRx Medicine"),
+      units: Number(nrxUnits.toFixed(2))
+    } : null;
     const billPayload = {
       customer_name: resolvedCustomerName,
       customer_mobile: String(MedHub.state.customer.mobile || "").trim(),
@@ -1819,6 +2103,7 @@ MedHub.billing = {
       doctor_phone: cleanDocPhone || rawDocPhone,
       doctor_hospital: String(MedHub.state.doctor.hospital || "").trim(),
       notes: MedHub.state.notes || "",
+      nrx_meta: nrxMeta,
       subtotal: subtotal,
       discount: discountAmt,
       grand_total: grandTotal,
@@ -1880,7 +2165,9 @@ MedHub.billing = {
 
         // Reset cart, edit mode & fields (fresh bill re-fills default logged-in store Doctor Name & Phone)
         this._doctorEditedByUser = false;
+        this._nrxEditedByUser = false;
         MedHub.state.editingBill = null;
+        MedHub.state.nrxRef = "";
         MedHub.state.cart = [];
         MedHub.state.customer = { name: "", mobile: "", address: "" };
         MedHub.state.doctor = { name: "", phone: "", hospital: "" };
@@ -2075,6 +2362,7 @@ MedHub.billing = {
                   <div>
                     <p><strong>Patient Name :</strong> ${(bill.customer_name || "Walk-in Customer").toUpperCase()}</p>
                     <p><strong>Doctor Name :</strong> ${(bill.doctor_name || "Self").toUpperCase()}${bill.doctor_phone ? ` (Ph: ${bill.doctor_phone})` : ""}</p>
+                    ${bill.nrx_meta?.nrx_ref ? `<p><strong>NRx Rx / ID Ref :</strong> ${bill.nrx_meta.nrx_ref}</p>` : ""}
                   </div>
                   <div class="classic-meta-right">
                     <p><strong>Invoice No :</strong> A01${String(bill.bill_no).padStart(4, "0")}</p>
@@ -2206,6 +2494,7 @@ MedHub.billing = {
                     <strong>Patient:</strong> ${bill.customer_name || "Walk-in Customer"} ${bill.customer_mobile ? `(${bill.customer_mobile})` : ""}
                   </div>
                   <div><strong>Doctor:</strong> ${bill.doctor_name || "Self / Registered Practitioner"}${bill.doctor_phone ? ` (${bill.doctor_phone})` : ""}</div>
+                  ${bill.nrx_meta?.nrx_ref ? `<div><strong>NRx Rx / ID Ref:</strong> ${bill.nrx_meta.nrx_ref}</div>` : ""}
                   <div><strong>Payment Mode:</strong> ${bill.payment_mode || "CASH"} (<span class="badge-status ${isPaid ? 'status-paid' : 'status-low'}">${isPaid ? 'PAID' : 'DUE'}</span>)</div>
                 </div>
 

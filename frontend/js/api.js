@@ -3715,11 +3715,265 @@ MedHub.api = {
     } catch (e) {}
   },
 
-  _packNotesWithDocPhone(notes, docPhone, salesReturnMeta = null, billItems = null) {
+  isNrxSchedule(sch) {
+    return /\bNRX\b|NARCOTIC/i.test(String(sch || "").trim());
+  },
+
+  _getSavedDoctorsStorageKey() {
+    const scope = (this.getActiveStoreId() || "default").toString().toLowerCase().trim();
+    return `medhub_saved_doctors:${scope}`;
+  },
+
+  getSavedDoctors() {
+    const byName = new Map();
+    const upsertDoc = (name, phone, updatedAt = "") => {
+      const cleanName = String(name || "").trim();
+      const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
+      if (!cleanName || cleanName.toLowerCase() === "self / direct" || cleanName.toLowerCase() === "self") return;
+      const key = cleanName.toLowerCase();
+      const prev = byName.get(key);
+      if (!prev) {
+        byName.set(key, { name: cleanName, phone: cleanPhone, updatedAt: updatedAt || "" });
+      } else {
+        if (cleanPhone && (!prev.phone || updatedAt > (prev.updatedAt || ""))) {
+          prev.phone = cleanPhone;
+        }
+        if (updatedAt && updatedAt > (prev.updatedAt || "")) {
+          prev.name = cleanName;
+          prev.updatedAt = updatedAt;
+        }
+      }
+    };
+
+    try {
+      const raw = localStorage.getItem(this._getSavedDoctorsStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        parsed.forEach(d => upsertDoc(d?.name, d?.phone, d?.updatedAt || ""));
+      }
+    } catch (e) {}
+
+    // Also include doctors already present in stored bills
+    try {
+      const bills = this._getLocalBills();
+      for (const b of bills) {
+        if (b?.doctor_name) {
+          upsertDoc(b.doctor_name, b.doctor_phone || "", b.bill_date || b.created_at || "");
+        }
+      }
+    } catch (e) {}
+
+    return Array.from(byName.values()).sort((a, b) => {
+      const ta = new Date(a.updatedAt || 0).getTime() || 0;
+      const tb = new Date(b.updatedAt || 0).getTime() || 0;
+      if (tb !== ta) return tb - ta;
+      return a.name.localeCompare(b.name);
+    });
+  },
+
+  saveDoctorProfile(name, phone) {
+    const cleanName = String(name || "").trim();
+    const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
+    if (!cleanName || cleanName.length < 2) return null;
+    const list = this.getSavedDoctors();
+    const idx = list.findIndex(d => d.name.toLowerCase() === cleanName.toLowerCase());
+    const entry = {
+      name: cleanName,
+      phone: cleanPhone || (idx >= 0 ? list[idx].phone : ""),
+      updatedAt: new Date().toISOString()
+    };
+    if (idx >= 0) list.splice(idx, 1);
+    list.unshift(entry);
+    try {
+      localStorage.setItem(this._getSavedDoctorsStorageKey(), JSON.stringify(list.slice(0, 200)));
+    } catch (e) {}
+    return entry;
+  },
+
+  _getNrxRecordsStorageKey() {
+    const scope = (this.getActiveStoreId() || "default").toString().toLowerCase().trim();
+    return `medhub_nrx_records:${scope}`;
+  },
+
+  getSavedNrxRecords() {
+    const map = new Map();
+    const addRec = (rec) => {
+      if (!rec) return;
+      const mob = String(rec.patientMobile || rec.customer_mobile || "").replace(/\D/g, "").slice(-10);
+      const name = String(rec.patientName || rec.customer_name || "").trim();
+      const key = mob || (name && name.toLowerCase() !== "walk-in customer" ? name.toLowerCase() : "");
+      if (!key) return;
+      const prev = map.get(key);
+      const ts = new Date(rec.updatedAt || rec.billDate || 0).getTime() || 0;
+      const prevTs = prev ? (new Date(prev.updatedAt || prev.billDate || 0).getTime() || 0) : -1;
+      if (!prev || ts >= prevTs) {
+        map.set(key, {
+          patientName: name || prev?.patientName || "",
+          patientMobile: mob || prev?.patientMobile || "",
+          nrxRef: String(rec.nrxRef || rec.nrx_ref || prev?.nrxRef || "").trim(),
+          doctorName: String(rec.doctorName || rec.doctor_name || prev?.doctorName || "").trim(),
+          doctorPhone: String(rec.doctorPhone || rec.doctor_phone || prev?.doctorPhone || "").trim(),
+          updatedAt: rec.updatedAt || rec.billDate || prev?.updatedAt || ""
+        });
+      }
+    };
+
+    try {
+      const raw = localStorage.getItem(this._getNrxRecordsStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) parsed.forEach(addRec);
+    } catch (e) {}
+
+    try {
+      const bills = this._getLocalBills();
+      for (const b of bills) {
+        if (!b || b.is_cancelled) continue;
+        const nrxItems = (b.items || []).filter(it => this.isNrxSchedule(it?.drug_schedule));
+        if (b.nrx_meta || nrxItems.length > 0) {
+          addRec({
+            patientName: b.customer_name,
+            patientMobile: b.customer_mobile,
+            nrxRef: b.nrx_meta?.nrx_ref || "",
+            doctorName: b.doctor_name,
+            doctorPhone: b.doctor_phone,
+            billDate: b.bill_date || b.created_at || ""
+          });
+        }
+      }
+    } catch (e) {}
+
+    return Array.from(map.values());
+  },
+
+  saveNrxPatientRecord(record) {
+    if (!record) return null;
+    const mob = String(record.customer_mobile || record.patient_mobile || record.patientMobile || "").replace(/\D/g, "").slice(-10);
+    const name = String(record.customer_name || record.patient_name || record.patientName || "").trim();
+    const nrxRef = String(record.nrx_ref || record.nrxRef || "").trim();
+    if (!mob && (!name || name.toLowerCase() === "walk-in customer") && !nrxRef) return null;
+
+    let list = [];
+    try {
+      const raw = localStorage.getItem(this._getNrxRecordsStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) list = parsed;
+    } catch (e) {}
+
+    const key = mob || name.toLowerCase();
+    const next = {
+      patientName: name || "Walk-in Customer",
+      patientMobile: mob,
+      nrxRef,
+      nrx_ref: nrxRef,
+      doctorName: String(record.doctor_name || record.doctorName || "").trim(),
+      doctorPhone: String(record.doctor_phone || record.doctorPhone || "").trim(),
+      updatedAt: new Date().toISOString()
+    };
+    const filtered = list.filter(r => {
+      const rKey = String(r.patientMobile || "").replace(/\D/g, "").slice(-10) || String(r.patientName || "").trim().toLowerCase();
+      return rKey !== key;
+    });
+    filtered.unshift(next);
+    try {
+      localStorage.setItem(this._getNrxRecordsStorageKey(), JSON.stringify(filtered.slice(0, 300)));
+    } catch (e) {}
+    return next;
+  },
+
+  lookupSavedNrxRef(patientName, patientMobile) {
+    const mob = String(patientMobile || "").replace(/\D/g, "").slice(-10);
+    const name = String(patientName || "").trim().toLowerCase();
+    if (!mob && (!name || name === "walk-in customer")) return null;
+    const list = this.getSavedNrxRecords();
+    const match = list.find(r =>
+      (mob && String(r.patientMobile || r.patient_mobile || "").replace(/\D/g, "").slice(-10) === mob) ||
+      (name && (r.patientName || r.patient_name) && String(r.patientName || r.patient_name).trim().toLowerCase() === name)
+    );
+    if (!match) return null;
+    const refVal = String(match.nrx_ref || match.nrxRef || "").trim();
+    return { ...match, nrxRef: refVal, nrx_ref: refVal };
+  },
+
+  getNrxDispenseStats(bills = null) {
+    const sourceBills = Array.isArray(bills) ? bills : this._getLocalBills();
+    const uniquePeople = new Set();
+    const records = [];
+    const entries = [];
+    let totalUnits = 0;
+    const billIds = new Set();
+
+    for (const b of (sourceBills || [])) {
+      if (!b || b.is_cancelled) continue;
+      const items = (Array.isArray(b.items) && b.items.length) ? b.items : (Array.isArray(b.bill_items) ? b.bill_items : []);
+      const nrxItems = items.filter(it => this.isNrxSchedule(it?.drug_schedule));
+      if (!nrxItems.length && !b.nrx_meta?.is_nrx) continue;
+
+      const pName = String(b.customer_name || "").trim() || "Walk-in Customer";
+      const pMob = String(b.customer_mobile || "").replace(/\D/g, "").slice(-10);
+      const personKey = pMob || `${pName.toLowerCase()}|${String(b.patient_address || "").trim().toLowerCase()}`;
+      uniquePeople.add(personKey);
+      billIds.add(String(b.id || b.bill_no || billIds.size));
+
+      let billUnits = 0;
+      const medNames = [];
+      for (const it of nrxItems) {
+        const qtyNum = Math.max(0, Number(it.quantity || 0)) + Math.max(0, Number(it.free_qty || 0));
+        billUnits += qtyNum;
+        totalUnits += qtyNum;
+        const mName = it.medicine_name || it.name || "NRx Medicine";
+        if (!medNames.includes(mName)) medNames.push(mName);
+        records.push({
+          billNo: b.bill_no ?? "—",
+          billDate: b.bill_date || b.created_at || "",
+          patientName: pName,
+          patientMobile: pMob,
+          nrxRef: b.nrx_meta?.nrx_ref || "",
+          doctorName: String(b.doctor_name || "").trim() || "Self / Direct",
+          doctorPhone: String(b.doctor_phone || "").trim(),
+          medicineName: mName,
+          batchNo: it.batch_no || "—",
+          qty: qtyNum,
+          lineTotal: Number(it.line_total || 0)
+        });
+      }
+      if (!nrxItems.length && b.nrx_meta?.is_nrx) {
+        const metaUnits = Math.max(0, Number(b.nrx_meta.units || 0));
+        billUnits += metaUnits;
+        totalUnits += metaUnits;
+        if (Array.isArray(b.nrx_meta.medicine_names)) {
+          b.nrx_meta.medicine_names.forEach(n => { if (n && !medNames.includes(n)) medNames.push(n); });
+        }
+      }
+      entries.push({
+        billNo: b.bill_no ?? "—",
+        date: b.bill_date || b.created_at || "",
+        patientName: pName,
+        patientMobile: pMob,
+        nrxRef: b.nrx_meta?.nrx_ref || "",
+        doctorName: String(b.doctor_name || "").trim() || "Self / Direct",
+        doctorPhone: String(b.doctor_phone || "").trim(),
+        medicines: medNames,
+        units: Number(billUnits.toFixed(2))
+      });
+    }
+
+    records.sort((a, b) => (new Date(b.billDate || 0).getTime() || 0) - (new Date(a.billDate || 0).getTime() || 0));
+    entries.sort((a, b) => (new Date(b.date || 0).getTime() || 0) - (new Date(a.date || 0).getTime() || 0));
+    return {
+      peopleCount: uniquePeople.size,
+      billCount: billIds.size,
+      totalUnits: Number(totalUnits.toFixed(2)),
+      records,
+      entries
+    };
+  },
+
+  _packNotesWithDocPhone(notes, docPhone, salesReturnMeta = null, billItems = null, nrxMeta = null) {
     let clean = String(notes || "")
       .replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "")
       .replace(/\n?<!--medhub_sret:[A-Za-z0-9+/=_-]+-->/gi, "")
       .replace(/\n?<!--medhub_items:[A-Za-z0-9+/=_-]+-->/gi, "")
+      .replace(/\n?<!--medhub_nrx:[A-Za-z0-9+/=_-]+-->/gi, "")
       .trim();
     const tags = [];
     const phone = String(docPhone || "").trim();
@@ -3727,6 +3981,11 @@ MedHub.api = {
     if (salesReturnMeta && typeof salesReturnMeta === "object") {
       try {
         tags.push(`<!--medhub_sret:${this._encodeSecBase64(JSON.stringify(salesReturnMeta))}-->`);
+      } catch (e) {}
+    }
+    if (nrxMeta && typeof nrxMeta === "object") {
+      try {
+        tags.push(`<!--medhub_nrx:${this._encodeSecBase64(JSON.stringify(nrxMeta))}-->`);
       } catch (e) {}
     }
     if (Array.isArray(billItems) && billItems.length) {
@@ -3763,6 +4022,7 @@ MedHub.api = {
     let meta = null;
     let docPhoneFromNotes = "";
     let salesReturnMeta = b?.sales_return_meta || null;
+    let nrxMeta = b?.nrx_meta || null;
     let itemsFromTag = null;
     if (typeof b?.notes === "string") {
       const mDoc = b.notes.match(/<!--medhub_docp:([^>-]+)-->/i);
@@ -3772,6 +4032,13 @@ MedHub.api = {
         try {
           const decoded = this._decodeSecBase64(mRet[1]);
           if (decoded) salesReturnMeta = JSON.parse(decoded);
+        } catch (e) {}
+      }
+      const mNrx = b.notes.match(/<!--medhub_nrx:([A-Za-z0-9+/=_-]+)-->/i);
+      if (mNrx && mNrx[1] && !nrxMeta) {
+        try {
+          const decodedNrx = this._decodeSecBase64(mNrx[1]);
+          if (decodedNrx) nrxMeta = JSON.parse(decodedNrx);
         } catch (e) {}
       }
       const mItems = b.notes.match(/<!--medhub_items:([A-Za-z0-9+/=_-]+)-->/i);
@@ -3791,6 +4058,9 @@ MedHub.api = {
     }
     if (!salesReturnMeta && meta?.sales_return_meta) {
       salesReturnMeta = meta.sales_return_meta;
+    }
+    if (!nrxMeta && meta?.nrx_meta) {
+      nrxMeta = meta.nrx_meta;
     }
     const dbItems = Array.isArray(b.bill_items) && b.bill_items.length ? b.bill_items : [];
     const propItems = Array.isArray(b.items) && b.items.length ? b.items : [];
@@ -3825,6 +4095,7 @@ MedHub.api = {
       .replace(/\n?<!--medhub_docp:[^>-]+-->/gi, "")
       .replace(/\n?<!--medhub_sret:[A-Za-z0-9+/=_-]+-->/gi, "")
       .replace(/\n?<!--medhub_items:[A-Za-z0-9+/=_-]+-->/gi, "")
+      .replace(/\n?<!--medhub_nrx:[A-Za-z0-9+/=_-]+-->/gi, "")
       .trim();
     const pickNonWalkIn = (...vals) => {
       for (const v of vals) {
@@ -3849,6 +4120,7 @@ MedHub.api = {
       doctor_phone: b.doctor_phone || b.doctor_mobile || meta?.doctor_phone || docPhoneFromNotes || "",
       payment_mode: b.payment_mode || meta?.payment_mode || "CASH",
       sales_return_meta: salesReturnMeta || null,
+      nrx_meta: nrxMeta || null,
       notes: cleanedNotes,
       items: baseItems
     };
@@ -4353,6 +4625,19 @@ MedHub.api = {
     const skipStockDeduct = Boolean(opts.skipStockDeduct || billData.skipStockDeduct);
     const itemsList = Array.isArray(billData.items) ? billData.items.map(it => ({ ...it })) : [];
 
+    if (billData.doctor_name) {
+      this.saveDoctorProfile(billData.doctor_name, billData.doctor_phone || "");
+    }
+    if (billData.nrx_meta) {
+      this.saveNrxPatientRecord({
+        customer_name: billData.customer_name,
+        customer_mobile: billData.customer_mobile,
+        nrx_ref: billData.nrx_meta.nrx_ref || "",
+        doctor_name: billData.doctor_name,
+        doctor_phone: billData.doctor_phone
+      });
+    }
+
     // Try dedicated /api/billing middleware first when server middleware is available
     const mwBillRes = await this._callMiddleware("billing", "POST", { body: { bill: billData, skipStockDeduct } });
     if (mwBillRes && mwBillRes.bill && mwBillRes.bill.id) {
@@ -4384,6 +4669,7 @@ MedHub.api = {
       doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
       sales_return_meta: billData.sales_return_meta || null,
+      nrx_meta: billData.nrx_meta || null,
       user_notes: billData.notes || "",
       items: itemsList
     });
@@ -4410,7 +4696,7 @@ MedHub.api = {
           customer_name: billData.customer_name || "Walk-in Customer",
           customer_mobile: billData.customer_mobile || "",
           payment_mode: payMode,
-          notes: this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone, billData.sales_return_meta || null, itemsList)
+          notes: this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone, billData.sales_return_meta || null, itemsList, billData.nrx_meta || null)
         };
         if (storeId) extendedBillPayload.store_id = storeId;
 
@@ -4832,6 +5118,18 @@ MedHub.api = {
     const safePayMode = ["CASH", "UPI", "CARD"].includes(payMode) ? payMode : "CASH";
     const items = Array.isArray(billData.items) ? billData.items : [];
     const safeCustName = String(billData.customer_name || "").trim() || "Walk-in Customer";
+    if (billData.doctor_name) {
+      this.saveDoctorProfile(billData.doctor_name, billData.doctor_phone || "");
+    }
+    if (billData.nrx_meta) {
+      this.saveNrxPatientRecord({
+        customer_name: billData.customer_name,
+        customer_mobile: billData.customer_mobile,
+        nrx_ref: billData.nrx_meta.nrx_ref || "",
+        doctor_name: billData.doctor_name,
+        doctor_phone: billData.doctor_phone
+      });
+    }
     const existingLocalForMetaPre = this._getLocalBills().find(b => String(b.id) === String(billIdOrNo) || String(b.bill_no) === String(billIdOrNo));
     const billMetaJson = JSON.stringify({
       __medhub_bill_meta: true,
@@ -4841,6 +5139,7 @@ MedHub.api = {
       doctor_phone: String(billData.doctor_phone || "").trim(),
       payment_mode: payMode,
       sales_return_meta: billData.sales_return_meta || existingLocalForMetaPre?.sales_return_meta || null,
+      nrx_meta: billData.nrx_meta || existingLocalForMetaPre?.nrx_meta || null,
       user_notes: billData.notes || "",
       items
     });
@@ -4850,7 +5149,13 @@ MedHub.api = {
     if (MedHub.supabaseClient && this._isUuid(String(billIdOrNo))) {
       try {
         // 1. Attempt transactional RPC update_bill first
-        const packedNotes = this._packNotesWithDocPhone(billData.notes || "", billData.doctor_phone);
+        const packedNotes = this._packNotesWithDocPhone(
+          billData.notes || "",
+          billData.doctor_phone,
+          billData.sales_return_meta || existingLocalForMetaPre?.sales_return_meta || null,
+          items,
+          billData.nrx_meta || existingLocalForMetaPre?.nrx_meta || null
+        );
         const rpcPayload = {
           customer_name: safeCustName,
           customer_mobile: billData.customer_mobile || "",
