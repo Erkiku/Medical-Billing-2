@@ -254,8 +254,12 @@ MedHub.billing = {
                   <th style="width: 64px;">ACT</th>
                 </tr>
               </thead>
-              <tbody>
-                <!-- LIVE ACTIVE ENTRY ROW (ALWAYS AT TOP FOR RAPID KEYBOARD ENTRY) -->
+              <!-- ADDED BILL ITEMS ROWS AT TOP (ALWAYS VISIBLE ABOVE SEARCH BAR) -->
+              <tbody id="cart-items-body">
+                ${this.renderCartRows()}
+              </tbody>
+              <tbody id="marg-entry-tbody">
+                <!-- LIVE ACTIVE ENTRY ROW BELOW ADDED MEDICINES -->
                 <tr class="marg-active-entry-row" id="marg-sale-entry-container">
                   <td class="marg-sn-cell">↵</td>
                   <td class="marg-cell-td" style="position: relative;">
@@ -292,11 +296,7 @@ MedHub.billing = {
                   </td>
                 </tr>
               </tbody>
-              <!-- ADDED BILL ITEMS ROWS -->
-              <tbody id="cart-items-body">
-                ${this.renderCartRows()}
-              </tbody>
-              <!-- EMPTY SPREADSHEET FILLER ROWS (MARG ERP LEDGER LOOK) -->
+              <!-- EMPTY SPREADSHEET FILLER ROWS BELOW ENTRY ROW -->
               <tbody id="marg-filler-rows">
                 ${Array.from({ length: fillerCount }).map(() => `
                   <tr class="marg-filler-tr">
@@ -959,7 +959,7 @@ MedHub.billing = {
       prodDropdown.style.left = `${left}px`;
       prodDropdown.style.width = `${width}px`;
       prodDropdown.style.zIndex = "999999";
-      if (spaceBelow < 210 && spaceAbove > spaceBelow) {
+      if (spaceBelow < 145 && spaceAbove > spaceBelow) {
         prodDropdown.style.top = "auto";
         prodDropdown.style.bottom = `${Math.max(12, vh - rect.top + 4)}px`;
         prodDropdown.style.maxHeight = `${Math.max(140, Math.min(320, spaceAbove - 8))}px`;
@@ -989,7 +989,7 @@ MedHub.billing = {
         syncEntryInspector(null);
         return;
       }
-      prodInput?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      prodInput?.scrollIntoView?.({ block: "center", behavior: "smooth" });
       const results = await MedHub.api.searchMedicines(val);
       currentSearchResults = (results || []).slice().sort((a, b) => {
         const aIn = self.getEffectiveStockForMed(a).remaining > 0 ? 1 : 0;
@@ -1391,8 +1391,8 @@ MedHub.billing = {
       currentSearchResults = [];
       if (prodDropdown) prodDropdown.style.display = "none";
 
-      // Refocus and smoothly scroll product search bar down into view for the next entry
-      prodInput?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      // Refocus and smoothly scroll product search bar down below added items for the next entry
+      prodInput?.scrollIntoView?.({ block: "center", behavior: "smooth" });
       focusAndSelect(prodInput);
     };
 

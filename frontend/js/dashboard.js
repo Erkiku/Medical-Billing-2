@@ -75,13 +75,15 @@ MedHub.dashboard = {
 
   _pickNextFromList(list) {
     if (!Array.isArray(list) || !list.length) return null;
-    let lastId = "";
-    try { lastId = localStorage.getItem("medhub_dash_last_poster_id") || ""; } catch (e) {}
+    let lastId = String(this._activePoster?.id || "");
+    try { lastId = localStorage.getItem("medhub_dash_last_poster_id") || lastId; } catch (e) {}
+    const currentId = String(this._activePoster?.id || "");
     const seen = new Set(this._getPosterHistory());
-    const unseen = list.filter(item => item && item.id !== lastId && !seen.has(item.id));
-    const pool = unseen.length ? unseen : list.filter(item => item && item.id !== lastId);
-    const source = pool.length ? pool : list;
-    return source[Math.floor(Math.random() * source.length)];
+    const unseen = list.filter(item => item && item.id !== lastId && item.id !== currentId && !seen.has(item.id));
+    const pool = unseen.length ? unseen : list.filter(item => item && item.id !== lastId && item.id !== currentId);
+    const source = pool.length ? pool : list.filter(item => item && item.id !== currentId);
+    const finalSource = source.length ? source : list;
+    return finalSource[Math.floor(Math.random() * finalSource.length)];
   },
 
   _loadCachedLivePool() {
@@ -536,16 +538,17 @@ MedHub.dashboard = {
     container.querySelector("#btn-dash-pos")?.addEventListener("click", () => {
       MedHub.router.navigate("billing");
     });
-    const loadNextLivePoster = async (forceFresh = false) => {
+    const loadNextLivePoster = async (forceFresh = false, isInterval = false) => {
       const livePoster = await this._fetchLiveFreePoster(forceFresh);
-      const chosen = livePoster || this._pickNextFromList(this._fallbackLocalPosters);
+      const chosen = livePoster || ((isInterval || !this._activePoster) ? this._pickNextFromList(this._fallbackLocalPosters) : null);
       if (chosen) {
         this._activePoster = chosen;
+        this._markPosterSeen(chosen.id);
         this._applyPosterToDom(container, chosen);
       }
     };
     // Fetch fresh real-time Openverse CC0 non-copyright image on every Dashboard render/refresh
-    loadNextLivePoster(false);
+    loadNextLivePoster(false, false);
     // Auto-rotate poster every 1 minute while Dashboard is active
     if (this._posterInterval && typeof clearInterval === "function") {
       try { clearInterval(this._posterInterval); } catch (e) {}
@@ -558,7 +561,7 @@ MedHub.dashboard = {
           this._posterInterval = null;
           return;
         }
-        loadNextLivePoster(false);
+        loadNextLivePoster(false, true);
       }, this._POSTER_INTERVAL_MS);
       if (this._posterInterval && typeof this._posterInterval.unref === "function") {
         this._posterInterval.unref();

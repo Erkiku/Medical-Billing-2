@@ -6107,9 +6107,12 @@ input[type="number"] {
 }
 
 .marg-doc-dropdown {
-  position: fixed;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
   z-index: 999999;
-  width: 340px;
+  width: 100%;
+  min-width: 280px;
   max-width: 92vw;
   max-height: 240px;
   overflow-y: auto;
