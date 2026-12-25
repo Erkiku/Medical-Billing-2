@@ -60,7 +60,7 @@ MedHub.router = {
     const currentMenu = MedHub.getMenuItems();
 
     appEl.innerHTML = `
-      <div class="app-layout">
+      <div class="app-layout ${this.currentPage === "billing" ? "pos-full-mode" : ""}">
         <!-- SIDEBAR NAVIGATION (SCREENSHOT 3 EXACT LAYOUT) -->
         <aside class="sidebar" id="app-sidebar">
           <div class="sidebar-brand">
@@ -165,6 +165,12 @@ MedHub.router = {
   navigate(pageId) {
     this.currentPage = pageId;
     MedHub.state.page = pageId;
+    const isPosFull = (pageId === "billing");
+    const appLayoutEl = document.querySelector(".app-layout");
+    if (appLayoutEl) appLayoutEl.classList.toggle("pos-full-mode", isPosFull);
+    if (typeof document !== "undefined" && document.body?.classList) {
+      document.body.classList.toggle("pos-full-mode", isPosFull);
+    }
     if (MedHub.middleware && typeof MedHub.middleware.onRouteEnter === "function") {
       MedHub.middleware.onRouteEnter(pageId);
     }
@@ -263,6 +269,9 @@ MedHub.router = {
     }
     const banner = document.getElementById("superadmin-return-banner");
     if (banner) banner.style.display = "none";
+    if (typeof document !== "undefined" && document.body?.classList) {
+      document.body.classList.remove("pos-full-mode");
+    }
 
     if (MedHub.login) {
       MedHub.login.currentStep = 1;

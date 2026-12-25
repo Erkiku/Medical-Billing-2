@@ -2169,6 +2169,51 @@ input[type="number"] {
   flex: 1;
 }
 
+/* FULL MODE STRICTLY FOR POS BILLING WHEN BILLING IS ACTIVE */
+.app-layout.pos-full-mode .sidebar,
+.app-layout.pos-full-mode .topbar,
+.app-layout.pos-full-mode .app-copyright-footer {
+  display: none !important;
+}
+
+.app-layout.pos-full-mode .main-viewport {
+  width: 100% !important;
+  min-height: 100vh;
+}
+
+.app-layout.pos-full-mode .page-container {
+  padding: 10px 14px 12px 14px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.marg-pos-nav-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.marg-pos-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+  transform: translateY(-1px);
+}
+
+.marg-pos-nav-btn.exit {
+  background: rgba(15, 23, 42, 0.42);
+  border-color: rgba(255, 255, 255, 0.48);
+}
+
+.marg-pos-nav-btn.exit:hover {
+  background: rgba(15, 23, 42, 0.65);
+}
+
 /* ============================================================================
    PAGE HEADERS & ACTIONS
    ============================================================================ */

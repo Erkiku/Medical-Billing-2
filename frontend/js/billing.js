@@ -161,8 +161,14 @@ MedHub.billing = {
                 </button>
               ` : ""}
             </div>
-            <div class="marg-header-right">
+            <div class="marg-header-right" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <span class="marg-shortcut-hint"><strong>${store.store_name || "SAGAR MEDICAL STORE"}</strong> • Date: <strong>${todayStr}</strong> • Enter ↵ shifts box</span>
+              <button type="button" id="btn-pos-fullscreen-toggle" class="marg-pos-nav-btn" title="Toggle Browser Fullscreen">
+                ⛶ Fullscreen
+              </button>
+              <button type="button" id="btn-pos-exit-full" class="marg-pos-nav-btn exit" title="Exit POS Full Mode & Return to Dashboard">
+                ← Menu / Dashboard
+              </button>
             </div>
           </div>
 
@@ -1377,6 +1383,27 @@ MedHub.billing = {
     // Cancel Invoice Edit Mode and return to Invoices & Bills
     container.querySelector("#btn-cancel-bill-edit")?.addEventListener("click", () => {
       self.cancelEditMode();
+    });
+
+    // Exit POS Full Mode -> return to Dashboard (restores sidebar & topbar)
+    container.querySelector("#btn-pos-exit-full")?.addEventListener("click", () => {
+      try {
+        if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (e) {}
+      if (MedHub.router?.navigate) MedHub.router.navigate("dashboard");
+    });
+
+    // Optional Browser Fullscreen toggle button inside POS top bar
+    container.querySelector("#btn-pos-fullscreen-toggle")?.addEventListener("click", async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement?.requestFullscreen?.();
+        } else {
+          await document.exitFullscreen?.();
+        }
+      } catch (e) {}
     });
 
     // Save Bill Only (no print popup) & Complete + Print Bill
