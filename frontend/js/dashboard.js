@@ -368,8 +368,8 @@ MedHub.dashboard = {
           </div>
         </div>
 
-        ${(!lockActive || canEdit) ? `
         <div class="stats-grid" style="margin-top: 20px;">
+          ${(!lockActive || canEdit) ? `
           <div class="stat-card stat-income stat-card-clickable" id="dash-kpi-card-daily" data-nav="invoices" title="View today's invoices">
             <span class="stat-label">Daily Income (Today)</span>
             <span class="stat-value" id="dash-kpi-daily">${MedHub.rupee(stats.dailyIncome)}</span>
@@ -385,6 +385,7 @@ MedHub.dashboard = {
             <span class="stat-value" id="dash-kpi-total">${MedHub.rupee(stats.totalSales)}</span>
             <span class="stat-note">${stats.billCount} invoices • Recd ${MedHub.rupee(stats.totalCollected)}</span>
           </div>
+          ` : ""}
           <div class="stat-card stat-card-clickable" id="dash-kpi-card-meds" data-nav="inventory" data-inv-tab="all" title="Show All Medicines in Stock">
             <span class="stat-label">Total Medicines (SKUs)</span>
             <span class="stat-value" id="dash-kpi-meds">${stats.normalizedMeds.length}</span>
@@ -415,18 +416,19 @@ MedHub.dashboard = {
             <span class="stat-value" id="dash-kpi-cats">${stats.categoriesCount}</span>
             <span class="stat-note">Tablets, Syrups, etc.</span>
           </div>
+          ${(!lockActive || canEdit) ? `
           <div class="stat-card ${stats.totalDue > 0 ? 'stat-out' : ''} stat-card-clickable" id="dash-kpi-card-dues" data-nav="ledger" title="View Customer Credit Ledger">
             <span class="stat-label">Customer Dues (Credit)</span>
             <span class="stat-value" id="dash-kpi-dues">${MedHub.rupee(stats.totalDue)}</span>
             <span class="stat-note">Credit pending collection</span>
           </div>
+          ` : ""}
           <div class="stat-card stat-card-clickable" id="dash-kpi-card-nrx" data-nav="reports" title="View NRx Dispensed Register & People Count">
             <span class="stat-label">NRx Dispensed (People)</span>
             <span class="stat-value" id="dash-kpi-nrx-people" style="color:#7c3aed;">${stats.nrxPeopleCount}</span>
             <span class="stat-note">${stats.nrxBillCount} NRx bill${stats.nrxBillCount === 1 ? "" : "s"} • ${stats.nrxUnits} units</span>
           </div>
         </div>
-        ` : ""}
 
         <!-- LIVE FREE CC0 PHARMACY & HEALTH POSTER (ABOVE RECENT ACTIVITY, CHANGES ON EVERY REFRESH) -->
         <div class="dash-poster-card" id="dash-poster-section">
