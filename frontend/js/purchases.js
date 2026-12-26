@@ -768,8 +768,6 @@ MedHub.purchases = {
                       <th style="width: 64px;" title="Sell Return Quantity deducted from bill & inward stock">Sell Ret.</th>
                       <th style="width: 68px;">Rate (₹) *</th>
                       <th style="width: 52px;">Dis%</th>
-                      <th style="width: 52px;">SGST%</th>
-                      <th style="width: 52px;">CGST%</th>
                       <th style="width: 74px;">Amount (₹)</th>
                       <th style="width: 72px;">N.Rate (₹)</th>
                       <th style="width: 32px; text-align: center;">✕</th>
@@ -1024,30 +1022,8 @@ MedHub.purchases = {
             value="${escAttr(initDiscVal)}" 
             style="text-align: center; font-weight: 700;" 
           />
-        </td>
-        <td>
-          <input 
-            type="number" 
-            class="pur-item-sgst" 
-            min="0" 
-            max="50" 
-            step="0.01" 
-            placeholder="2.50" 
-            value="${initSgst.toFixed(2)}" 
-            style="text-align: center; font-weight: 700;" 
-          />
-        </td>
-        <td>
-          <input 
-            type="number" 
-            class="pur-item-cgst" 
-            min="0" 
-            max="50" 
-            step="0.01" 
-            placeholder="2.50" 
-            value="${initCgst.toFixed(2)}" 
-            style="text-align: center; font-weight: 700;" 
-          />
+          <input type="hidden" class="pur-item-sgst" value="${initSgst.toFixed(2)}" />
+          <input type="hidden" class="pur-item-cgst" value="${initCgst.toFixed(2)}" />
         </td>
         <td>
           <input 
@@ -1103,10 +1079,13 @@ MedHub.purchases = {
         if (forceOverwrite || !mrpInput.value || Number(mrpInput.value) === 0) mrpInput.value = matched.mrp || matched.selling_rate || "";
         if (forceOverwrite || !rateInput.value || Number(rateInput.value) === 0) rateInput.value = matched.purchase_price || "";
         if (hsnInput && (forceOverwrite || !hsnInput.value) && matched.hsn_code) hsnInput.value = matched.hsn_code;
-        if (matched.gst_percent !== undefined) {
-          const halfGst = (Number(matched.gst_percent) || 0) / 2;
-          if (sgstInput && (forceOverwrite || sgstInput.value === "")) sgstInput.value = halfGst.toFixed(2);
-          if (cgstInput && (forceOverwrite || cgstInput.value === "")) cgstInput.value = halfGst.toFixed(2);
+        const hasTaxInfo = matched.sgst_percent !== undefined || matched.cgst_percent !== undefined || matched.gst_percent !== undefined;
+        if (hasTaxInfo) {
+          const fallbackHalf = (Number(matched.gst_percent ?? 12) || 0) / 2;
+          const sgstVal = matched.sgst_percent !== undefined ? Number(matched.sgst_percent) : fallbackHalf;
+          const cgstVal = matched.cgst_percent !== undefined ? Number(matched.cgst_percent) : fallbackHalf;
+          if (sgstInput) sgstInput.value = Number(sgstVal).toFixed(2);
+          if (cgstInput) cgstInput.value = Number(cgstVal).toFixed(2);
         }
         if (matched.pack_size && (forceOverwrite || (!packAInput?.value && !packBInput?.value))) {
           const parts = String(matched.pack_size).split(/[xX×*]/);
@@ -1514,10 +1493,12 @@ MedHub.purchases = {
               if (hsnInp && savedMed.hsn_code) hsnInp.value = savedMed.hsn_code;
               if (mrpInp && savedMed.mrp) mrpInp.value = savedMed.mrp;
               if (rateInp && savedMed.purchase_price) rateInp.value = savedMed.purchase_price;
-              if (savedMed.gst_percent !== undefined) {
+              if (savedMed.cgst_percent !== undefined || savedMed.sgst_percent !== undefined || savedMed.gst_percent !== undefined) {
                 const halfGst = (Number(savedMed.gst_percent) || 0) / 2;
-                if (sgstInp) sgstInp.value = halfGst.toFixed(2);
-                if (cgstInp) cgstInp.value = halfGst.toFixed(2);
+                const sVal = savedMed.sgst_percent !== undefined ? Number(savedMed.sgst_percent) : halfGst;
+                const cVal = savedMed.cgst_percent !== undefined ? Number(savedMed.cgst_percent) : halfGst;
+                if (sgstInp) sgstInp.value = Number(sVal).toFixed(2);
+                if (cgstInp) cgstInp.value = Number(cVal).toFixed(2);
               }
               if (savedMed.pack_size) {
                 const parts = String(savedMed.pack_size).split(/[xX×*]/);
@@ -1560,7 +1541,7 @@ MedHub.purchases = {
             return false;
           }
 
-          if (target.classList.contains("pur-item-cgst") && row) {
+          if ((target.classList.contains("pur-item-disc") || target.classList.contains("pur-item-cgst")) && row) {
             e.preventDefault();
             e.stopPropagation();
             const nextTr = row.nextElementSibling;

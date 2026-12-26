@@ -1094,7 +1094,7 @@ MedHub.inventory = {
               </div>
             </div>
 
-            <!-- ROW 3B: Purchase Price, MRP & GST Rate -->
+            <!-- ROW 3B: Purchase Price, MRP, CGST & SGST -->
             <div class="form-row-3" style="margin-top: 14px;">
               <div class="form-group">
                 <label class="form-label">Purchase Price (₹)</label>
@@ -1105,14 +1105,18 @@ MedHub.inventory = {
                 <input type="number" step="0.01" min="0" id="m-mrp" class="input-field" placeholder="e.g. 35.00" required />
               </div>
               <div class="form-group">
-                <label class="form-label">GST Rate (%)</label>
-                <select id="m-gst" class="input-field select-field">
-                  <option value="12" selected>12%</option>
-                  <option value="0">0%</option>
-                  <option value="5">5%</option>
-                  <option value="18">18%</option>
-                  <option value="28">28%</option>
-                </select>
+                <label class="form-label">CGST (%) &amp; SGST (%)</label>
+                <div class="stock-pack-tab-grid">
+                  <div class="stock-unit-box">
+                    <input type="number" step="0.01" min="0" max="50" id="m-cgst" class="input-field" value="6" placeholder="6" />
+                    <span class="stock-unit-tag">CGST%</span>
+                  </div>
+                  <div class="stock-unit-box">
+                    <input type="number" step="0.01" min="0" max="50" id="m-sgst" class="input-field" value="6" placeholder="6" />
+                    <span class="stock-unit-tag">SGST%</span>
+                  </div>
+                </div>
+                <div id="m-gst-total-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">Total GST: 12.00%</div>
               </div>
             </div>
 
@@ -1260,6 +1264,24 @@ MedHub.inventory = {
       updateAddPackHint();
     });
 
+    const mCgstInp = document.getElementById("m-cgst");
+    const mSgstInp = document.getElementById("m-sgst");
+    const mGstHint = document.getElementById("m-gst-total-hint");
+    let sgstManuallyEdited = false;
+    const updateAddGstHint = () => {
+      const c = Math.max(0, Number(mCgstInp?.value) || 0);
+      const s = Math.max(0, Number(mSgstInp?.value) || 0);
+      if (mGstHint) mGstHint.textContent = `Total GST: ${(c + s).toFixed(2)}% (${c.toFixed(2)}% CGST + ${s.toFixed(2)}% SGST)`;
+    };
+    mCgstInp?.addEventListener("input", () => {
+      if (!sgstManuallyEdited && mSgstInp) mSgstInp.value = mCgstInp.value;
+      updateAddGstHint();
+    });
+    mSgstInp?.addEventListener("input", () => {
+      sgstManuallyEdited = true;
+      updateAddGstHint();
+    });
+
     // Form Submit: Save Medicine
     const form = document.getElementById("add-medicine-form");
     if (form && MedHub.enableEnterNavigation) {
@@ -1284,7 +1306,9 @@ MedHub.inventory = {
       const purPriceNum = purchase_price ? Number(purchase_price) : 0;
       const mrp = mrpInput ? (Number(mrpInput.value) || purPriceNum) : purPriceNum;
       const selling_rate = sellingRateInput ? (Number(sellingRateInput.value) || mrp) : mrp;
-      const gst_percent = document.getElementById("m-gst")?.value;
+      const cgst_percent = Math.max(0, Number(document.getElementById("m-cgst")?.value) || 0);
+      const sgst_percent = Math.max(0, Number(document.getElementById("m-sgst")?.value) || 0);
+      const gst_percent = Number((cgst_percent + sgst_percent).toFixed(2));
 
       // Initial batch & dual stock inputs (Packs + Tablets)
       const batch_no = document.getElementById("m-batch-no")?.value.trim() || "";
@@ -1316,7 +1340,9 @@ MedHub.inventory = {
         purchase_price: purPriceNum,
         mrp: mrp,
         selling_rate: selling_rate,
-        gst_percent: Number(gst_percent) || 12
+        cgst_percent,
+        sgst_percent,
+        gst_percent
       };
 
       const saveBtn = document.getElementById("btn-save-medicine");
@@ -1643,14 +1669,18 @@ MedHub.inventory = {
                 <input type="number" step="0.01" min="0" id="edit-m-mrp" class="input-field" value="${Number(med.mrp) > 0 ? Number(med.mrp) : (med.selling_rate || '')}" required />
               </div>
               <div class="form-group">
-                <label class="form-label">GST Rate (%)</label>
-                <select id="edit-m-gst" class="input-field select-field">
-                  <option value="12" ${Number(med.gst_percent) === 12 ? 'selected' : ''}>12%</option>
-                  <option value="0" ${Number(med.gst_percent) === 0 ? 'selected' : ''}>0%</option>
-                  <option value="5" ${Number(med.gst_percent) === 5 ? 'selected' : ''}>5%</option>
-                  <option value="18" ${Number(med.gst_percent) === 18 ? 'selected' : ''}>18%</option>
-                  <option value="28" ${Number(med.gst_percent) === 28 ? 'selected' : ''}>28%</option>
-                </select>
+                <label class="form-label">CGST (%) &amp; SGST (%)</label>
+                <div class="stock-pack-tab-grid">
+                  <div class="stock-unit-box">
+                    <input type="number" step="0.01" min="0" max="50" id="edit-m-cgst" class="input-field" value="${med.cgst_percent !== undefined ? Number(med.cgst_percent) : Number(((med.gst_percent ?? 12) / 2).toFixed(2))}" placeholder="6" />
+                    <span class="stock-unit-tag">CGST%</span>
+                  </div>
+                  <div class="stock-unit-box">
+                    <input type="number" step="0.01" min="0" max="50" id="edit-m-sgst" class="input-field" value="${med.sgst_percent !== undefined ? Number(med.sgst_percent) : Number(((med.gst_percent ?? 12) / 2).toFixed(2))}" placeholder="6" />
+                    <span class="stock-unit-tag">SGST%</span>
+                  </div>
+                </div>
+                <div id="edit-m-gst-total-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">Total GST: ${Number((med.cgst_percent !== undefined && med.sgst_percent !== undefined) ? (Number(med.cgst_percent) + Number(med.sgst_percent)) : (med.gst_percent ?? 12)).toFixed(2)}%</div>
               </div>
             </div>
 
@@ -1780,6 +1810,17 @@ MedHub.inventory = {
     document.getElementById("edit-m-qty")?.addEventListener("input", updateEditStockHint);
     document.getElementById("edit-m-qty-tabs")?.addEventListener("input", updateEditStockHint);
 
+    const editCgstInp = document.getElementById("edit-m-cgst");
+    const editSgstInp = document.getElementById("edit-m-sgst");
+    const editGstHint = document.getElementById("edit-m-gst-total-hint");
+    const updateEditGstHint = () => {
+      const c = Math.max(0, Number(editCgstInp?.value) || 0);
+      const s = Math.max(0, Number(editSgstInp?.value) || 0);
+      if (editGstHint) editGstHint.textContent = `Total GST: ${(c + s).toFixed(2)}%`;
+    };
+    editCgstInp?.addEventListener("input", updateEditGstHint);
+    editSgstInp?.addEventListener("input", updateEditGstHint);
+
     const form = document.getElementById("edit-medicine-form");
     if (form && MedHub.enableEnterNavigation) {
       MedHub.enableEnterNavigation(form, { focusSubmitOnLast: true });
@@ -1798,7 +1839,9 @@ MedHub.inventory = {
       const barcode = document.getElementById("edit-m-barcode").value.trim();
       const purchase_price = parseFloat(document.getElementById("edit-m-purchase-price").value) || 0;
       const mrp = parseFloat(document.getElementById("edit-m-mrp")?.value) || Number(med.mrp) || Number(med.selling_rate) || purchase_price;
-      const gst_percent = parseInt(document.getElementById("edit-m-gst").value, 10) || 12;
+      const cgst_percent = Math.max(0, Number(document.getElementById("edit-m-cgst")?.value) || 0);
+      const sgst_percent = Math.max(0, Number(document.getElementById("edit-m-sgst")?.value) || 0);
+      const gst_percent = Number((cgst_percent + sgst_percent).toFixed(2));
       const rack_location = document.getElementById("edit-m-rack").value.trim();
 
       const saveBtn = document.getElementById("btn-save-edit-medicine");
@@ -1832,6 +1875,8 @@ MedHub.inventory = {
           purchase_price,
           mrp,
           selling_rate: mrp,
+          cgst_percent,
+          sgst_percent,
           gst_percent,
           rack_location
         }),

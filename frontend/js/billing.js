@@ -248,12 +248,11 @@ MedHub.billing = {
                   <th class="col-pack">PACK</th>
                   <th class="col-batch">BATCH</th>
                   <th class="col-exp">EXPIRY</th>
-                  <th class="col-qty">QTY</th>
-                  <th class="col-free">FREE</th>
+                  <th class="col-strip">STRIP</th>
+                  <th class="col-tab">TAB</th>
                   <th class="col-mrp">MRP (₹)</th>
-                  <th class="col-dis">DIS %</th>
                   <th class="col-amt">AMOUNT (₹)</th>
-                  <th style="width: 64px;">ACT</th>
+                  <th style="width: 56px;">ACT</th>
                 </tr>
               </thead>
               <!-- ADDED BILL ITEMS ROWS AT TOP (ALWAYS VISIBLE ABOVE SEARCH BAR) -->
@@ -278,17 +277,14 @@ MedHub.billing = {
                     <input type="text" id="marg-prod-exp" class="marg-grid-input text-center" placeholder="MM/YY" maxlength="7" />
                   </td>
                   <td class="marg-cell-td">
-                    <input type="number" id="marg-prod-qty" class="marg-grid-input text-right" value="1" min="1" />
-                    <div id="marg-qty-smart-hint" style="font-size:9.5px;color:#1d4ed8;text-align:right;white-space:nowrap;line-height:1.1;margin-top:2px;"></div>
+                    <input type="number" id="marg-prod-strip" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Full Strips / Packs" />
                   </td>
                   <td class="marg-cell-td">
-                    <input type="number" id="marg-prod-free" class="marg-grid-input text-right" value="0" min="0" />
+                    <input type="number" id="marg-prod-tab" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Loose Tablets / Units (auto-converts to Strip when >= Pack size)" />
+                    <div id="marg-qty-smart-hint" style="font-size:8.5px;color:#1d4ed8;text-align:right;white-space:nowrap;line-height:1;margin-top:1px;"></div>
                   </td>
                   <td class="marg-cell-td">
                     <input type="number" step="0.01" id="marg-prod-rate" class="marg-grid-input text-right" placeholder="0.00" />
-                  </td>
-                  <td class="marg-cell-td">
-                    <input type="number" step="0.01" min="0" max="100" id="marg-prod-dis" class="marg-grid-input text-right" value="0" />
                   </td>
                   <td class="marg-cell-td">
                     <input type="text" id="marg-prod-amount" class="marg-grid-input marg-readonly text-right" readonly placeholder="0.00" tabindex="-1" />
@@ -302,7 +298,7 @@ MedHub.billing = {
               <tbody id="marg-filler-rows">
                 ${Array.from({ length: fillerCount }).map(() => `
                   <tr class="marg-filler-tr">
-                    <td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                    <td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -482,20 +478,30 @@ MedHub.billing = {
     return Math.max(0, Number((sub - disc).toFixed(2)));
   },
 
+  normalizeStripAndTab(strips, tabs, unitsPerPack = 10) {
+    const upp = Math.max(1, Number(unitsPerPack) || 1);
+    let s = Math.max(0, Math.floor(Number(strips) || 0));
+    let t = Math.max(0, Number(tabs) || 0);
+    if (t >= upp) {
+      const carry = Math.floor(t / upp);
+      s += carry;
+      t = Number((t - carry * upp).toFixed(2));
+    }
+    const totalUnits = Number((s * upp + t).toFixed(2));
+    return { strips: s, tabs: t, totalUnits, unitsPerPack: upp };
+  },
+
   renderCartRows() {
     if (!MedHub.state.cart.length) return "";
     return MedHub.state.cart.map((it, idx) => {
-      const freeVal = Number(it.free_qty || 0);
-      const disVal = Number(it.discount_percent || 0);
       const packStr = it.pack_size || "1x10";
       const parsedP = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
       const unitsPerPack = Math.max(1, Number(it.units_per_pack || parsedP.unitsPerPack || 10));
+      const norm = this.normalizeStripAndTab(0, Number(it.quantity) || 0, unitsPerPack);
       const qtyFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(it.quantity, packStr, it) : null;
       const qtyHint = qtyFmt
         ? (qtyFmt.packs >= 1 ? qtyFmt.packBreakdown : qtyFmt.primaryText)
         : "";
-      const freeFmt = (freeVal > 0 && MedHub.formatUnitBreakdown) ? MedHub.formatUnitBreakdown(freeVal, packStr, it) : null;
-      const freeHint = freeFmt ? (freeFmt.packs >= 1 ? freeFmt.packBreakdown : freeFmt.primaryText) : "";
       return `
         <tr data-index="${idx}" class="marg-cart-row">
           <td class="text-center">${idx + 1}</td>
@@ -509,20 +515,15 @@ MedHub.billing = {
           <td class="text-center"><span class="badge-code">${it.batch_no || "BT-DEFAULT"}</span></td>
           <td class="text-center"><span class="badge-exp-month">${MedHub.formatExpiry(it.expiry_date)}</span></td>
           <td class="text-right">
-            <input type="number" class="marg-grid-input cart-qty-input text-right" min="1" max="${it.max_stock || 9999}"
-              value="${it.quantity}" data-index="${idx}" />
+            <input type="number" class="marg-grid-input cart-strip-input text-right" min="0"
+              value="${norm.strips}" data-index="${idx}" />
+          </td>
+          <td class="text-right">
+            <input type="number" class="marg-grid-input cart-tab-input text-right" min="0"
+              value="${norm.tabs}" data-index="${idx}" />
             <div class="cart-qty-smart-hint" style="font-size:8.5px;color:#1d4ed8;white-space:nowrap;line-height:1;margin-top:1px;">${qtyHint}</div>
           </td>
-          <td class="text-right">
-            <input type="number" class="marg-grid-input cart-free-input text-right" min="0"
-              value="${freeVal}" data-index="${idx}" />
-            <div class="cart-free-smart-hint" style="font-size:8.5px;color:#16a34a;white-space:nowrap;line-height:1;margin-top:1px;">${freeHint}</div>
-          </td>
           <td class="text-right">₹${Number(it.mrp ?? it.rate).toFixed(2)}</td>
-          <td class="text-right">
-            <input type="number" step="0.01" min="0" max="100" class="marg-grid-input cart-dis-input text-right"
-              value="${disVal}" data-index="${idx}" />
-          </td>
           <td class="text-right"><strong>₹${Number(it.line_total).toFixed(2)}</strong></td>
           <td class="text-center">
             <button type="button" class="btn-icon-danger btn-remove-item" data-index="${idx}" title="Remove">
@@ -719,10 +720,9 @@ MedHub.billing = {
     const packInput = container.querySelector("#marg-prod-pack");
     const batchInput = container.querySelector("#marg-prod-batch");
     const expInput = container.querySelector("#marg-prod-exp");
-    const qtyInput = container.querySelector("#marg-prod-qty");
-    const freeInput = container.querySelector("#marg-prod-free");
+    const stripInput = container.querySelector("#marg-prod-strip");
+    const tabInput = container.querySelector("#marg-prod-tab");
     const rateInput = container.querySelector("#marg-prod-rate");
-    const itemDisInput = container.querySelector("#marg-prod-dis");
     const amountInput = container.querySelector("#marg-prod-amount");
     const addBtn = container.querySelector("#btn-marg-add");
     const prodDropdown = container.querySelector("#marg-prod-dropdown");
@@ -750,10 +750,9 @@ MedHub.billing = {
       packInput,
       batchInput,
       expInput,
-      qtyInput,
-      freeInput,
+      stripInput,
+      tabInput,
       rateInput,
-      itemDisInput,
       discInput,
       amtReceivedInput
     ].filter(Boolean);
@@ -885,6 +884,25 @@ MedHub.billing = {
         ? parseFloat(rateInput.value)
         : (parsedPack.unitsPerPack > 0 ? catalogStripMrp / parsedPack.unitsPerPack : catalogStripMrp);
 
+      const getEntryUnitsPerPack = () => {
+        const packStr = packInput?.value?.trim() || currentSelectedMed?.pack_size || "1x10";
+        const parsedPack = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+        return Math.max(1, parsedPack.unitsPerPack || 1);
+      };
+
+      const getEntryTotalUnits = (autoNormalizeInputs = false) => {
+        const upp = getEntryUnitsPerPack();
+        const sRaw = Math.max(0, parseFloat(stripInput?.value) || 0);
+        const tRaw = Math.max(0, parseFloat(tabInput?.value) || 0);
+        const norm = self.normalizeStripAndTab(sRaw, tRaw, upp);
+        if (autoNormalizeInputs && stripInput && tabInput) {
+          stripInput.value = norm.strips;
+          tabInput.value = norm.tabs;
+        }
+        return norm;
+      };
+
+      const curUnits = getEntryTotalUnits(false);
       inspectorEl.innerHTML = self.renderItemInspector({
         ...medObj,
         pack_size: packStr,
@@ -893,16 +911,35 @@ MedHub.billing = {
         per_tab_mrp: livePerTab,
         batch_no: (batchInput?.value?.trim()) || medObj.batch_no || medObj.chosenBatch?.batch_no,
         expiry_date: (expInput?.value?.trim()) || medObj.expiry_date || medObj.chosenBatch?.expiry_date || medObj.nearest_expiry,
-        quantity: parseFloat(qtyInput?.value) || 1
+        quantity: curUnits.totalUnits || 1
       });
     };
 
-    // Helper: Recalculate Marg Item Amount (Qty * Per-Tablet MRP * (1 - Dis%/100)) & live Pack+Tabs hint
+    const getCurrentPackUnits = () => {
+      const packStr = packInput?.value?.trim() || currentSelectedMed?.pack_size || "1x10";
+      const parsedPack = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+      return Math.max(1, parsedPack.unitsPerPack || 1);
+    };
+
+    const normalizeEntryTabToStrip = () => {
+      if (!stripInput || !tabInput) return;
+      const upp = getCurrentPackUnits();
+      const sRaw = Math.max(0, parseFloat(stripInput.value) || 0);
+      const tRaw = Math.max(0, parseFloat(tabInput.value) || 0);
+      if (tRaw >= upp) {
+        const norm = self.normalizeStripAndTab(sRaw, tRaw, upp);
+        stripInput.value = norm.strips;
+        tabInput.value = norm.tabs;
+      }
+    };
+
+    // Helper: Recalculate Marg Item Amount (Total Units from Strip+Tab * Per-Tablet MRP) & live smart hint
     const updateQtySmartHint = () => {
       const hintEl = container.querySelector("#marg-qty-smart-hint");
       if (!hintEl) return;
-      const qVal = parseFloat(qtyInput?.value) || 0;
-      const fVal = Math.max(0, parseFloat(freeInput?.value) || 0);
+      const upp = getCurrentPackUnits();
+      const norm = self.normalizeStripAndTab(stripInput?.value, tabInput?.value, upp);
+      const qVal = norm.totalUnits;
       const packStr = packInput?.value?.trim() || currentSelectedMed?.pack_size || "";
       if (qVal <= 0 || (!packStr && !currentSelectedMed)) {
         hintEl.textContent = "";
@@ -913,15 +950,15 @@ MedHub.billing = {
         hintEl.textContent = "";
         return;
       }
-      const freeTxt = fVal > 0 ? ` + ${fVal} free` : "";
-      hintEl.textContent = (fmt.packs >= 1 ? fmt.packBreakdown : fmt.primaryText) + freeTxt;
+      hintEl.textContent = fmt.packs >= 1 ? fmt.packBreakdown : fmt.primaryText;
     };
 
     const recalcMargAmount = () => {
-      const q = parseFloat(qtyInput?.value) || 0;
+      const upp = getCurrentPackUnits();
+      const norm = self.normalizeStripAndTab(stripInput?.value, tabInput?.value, upp);
+      const q = norm.totalUnits;
       const r = parseFloat(rateInput?.value) || 0;
-      const d = Math.min(100, Math.max(0, parseFloat(itemDisInput?.value) || 0));
-      const net = Math.max(0, q * r * (1 - d / 100));
+      const net = Math.max(0, q * r);
       if (amountInput) amountInput.value = net.toFixed(2);
       updateQtySmartHint();
     };
@@ -941,14 +978,21 @@ MedHub.billing = {
     packInput?.addEventListener("input", recalcPackMrp);
     batchInput?.addEventListener("input", () => { if (currentSelectedMed) syncEntryInspector(currentSelectedMed); });
     expInput?.addEventListener("input", () => { if (currentSelectedMed) syncEntryInspector(currentSelectedMed); });
-    qtyInput?.addEventListener("input", recalcMargAmount);
-    freeInput?.addEventListener("input", recalcMargAmount);
+    stripInput?.addEventListener("input", recalcMargAmount);
+    tabInput?.addEventListener("input", recalcMargAmount);
+    tabInput?.addEventListener("change", () => {
+      normalizeEntryTabToStrip();
+      recalcMargAmount();
+    });
+    tabInput?.addEventListener("blur", () => {
+      normalizeEntryTabToStrip();
+      recalcMargAmount();
+    });
     rateInput?.addEventListener("input", () => {
       manualRateOverride = true;
       recalcMargAmount();
       if (currentSelectedMed) syncEntryInspector(currentSelectedMed);
     });
-    itemDisInput?.addEventListener("input", recalcMargAmount);
 
     let inspectorBatchTimer = null;
     const previewMatchedMedicine = (val) => {
@@ -1148,9 +1192,8 @@ MedHub.billing = {
       const initPerTabMrp = basePackUnits > 0 ? (initMrp / basePackUnits) : initMrp;
       manualRateOverride = false;
       if (rateInput) rateInput.value = initPerTabMrp.toFixed(2);
-      if (qtyInput) qtyInput.value = 1;
-      if (freeInput) freeInput.value = 0;
-      if (itemDisInput) itemDisInput.value = 0;
+      if (stripInput) stripInput.value = 0;
+      if (tabInput) tabInput.value = 0;
       if (batchInput) batchInput.value = med.chosenBatch ? med.chosenBatch.batch_no : ("BT-" + (med.barcode || "01"));
       if (expInput) expInput.value = MedHub.formatExpiry(med.chosenBatch ? med.chosenBatch.expiry_date : (med.nearest_expiry || "2028-11"));
 
@@ -1158,8 +1201,8 @@ MedHub.billing = {
       syncEntryInspector(currentSelectedMed);
       if (prodDropdown) prodDropdown.style.display = "none";
 
-      // Shift to QTY immediately for crisp zero-lag keyboard flow
-      focusAndSelect(qtyInput);
+      // Shift to STRIP immediately for crisp zero-lag keyboard flow
+      focusAndSelect(stripInput);
 
       // Hydrate latest batch/expiry asynchronously if not already attached
       if (MedHub.api?.getBatches) {
@@ -1250,7 +1293,7 @@ MedHub.billing = {
         }
         if (currentSelectedMed && currentSelectedMed.name?.toLowerCase() === typedName.toLowerCase()) {
           syncEntryInspector(currentSelectedMed);
-          focusAndSelect(qtyInput);
+          focusAndSelect(stripInput);
           return;
         }
         const pool = (currentSearchResults && currentSearchResults.length)
@@ -1266,7 +1309,7 @@ MedHub.billing = {
     });
 
     // Complete Enter Key Chain in Marg Entry Row:
-    // Pack -> Batch -> Expiry -> Qty -> Free -> MRP -> Dis % -> Commit Item & Return to Product
+    // Pack -> Batch -> Expiry -> Strip -> Tab (auto-normalizes >= Pack) -> MRP -> Commit Item & Return to Product
     packInput?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(batchInput); }
     });
@@ -1274,18 +1317,20 @@ MedHub.billing = {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(expInput); }
     });
     expInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(qtyInput); }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(stripInput); }
     });
-    qtyInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(freeInput); }
+    stripInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(tabInput); }
     });
-    freeInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(rateInput); }
+    tabInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        normalizeEntryTabToStrip();
+        recalcMargAmount();
+        focusAndSelect(rateInput);
+      }
     });
     rateInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); focusAndSelect(itemDisInput); }
-    });
-    itemDisInput?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         commitMargItem();
@@ -1301,18 +1346,6 @@ MedHub.billing = {
         return;
       }
 
-      const q = parseFloat(qtyInput?.value) || 1;
-      const freeQty = Math.max(0, parseFloat(freeInput?.value) || 0);
-      const r = parseFloat(rateInput?.value) || 0;
-      const disPct = Math.min(100, Math.max(0, parseFloat(itemDisInput?.value) || 0));
-      const pack = packInput?.value?.trim() || "1x10";
-      const packInfo = MedHub.parsePackSize ? MedHub.parsePackSize(pack) : { unitsPerPack: 10 };
-      const unitsPerPack = Math.max(1, packInfo.unitsPerPack || 1);
-      const totalTablets = Math.max(0, Number((q + freeQty).toFixed(2)));
-      const batch = batchInput?.value?.trim() || "BT-DEFAULT";
-      const exp = expInput?.value?.trim() || "11/28";
-      const net = Math.max(0, Number((q * r * (1 - disPct / 100)).toFixed(2)));
-
       if (currentSelectedMed && String(currentSelectedMed.name || "").trim().toLowerCase() !== prodName.toLowerCase()) {
         currentSelectedMed = null;
       }
@@ -1324,6 +1357,23 @@ MedHub.billing = {
           || (currentSearchResults || []).find(m => m.name && m.name.toLowerCase() === prodName.toLowerCase()))
         : null;
       const resolvedMed = currentSelectedMed || medMatch;
+      if (resolvedMed && !currentSelectedMed) currentSelectedMed = resolvedMed;
+
+      const pack = packInput?.value?.trim() || resolvedMed?.pack_size || "1x10";
+      const packInfo = MedHub.parsePackSize ? MedHub.parsePackSize(pack) : { unitsPerPack: 10 };
+      const unitsPerPack = Math.max(1, packInfo.unitsPerPack || 1);
+      normalizeEntryTabToStrip();
+      const stripVal = Math.max(0, Math.floor(parseFloat(stripInput?.value) || 0));
+      const tabVal = Math.max(0, parseFloat(tabInput?.value) || 0);
+      const norm = self.normalizeStripAndTab(stripVal, tabVal, unitsPerPack);
+      const q = norm.totalUnits > 0 ? norm.totalUnits : 1;
+      const freeQty = 0;
+      const disPct = 0;
+      const r = parseFloat(rateInput?.value) || 0;
+      const totalTablets = q;
+      const batch = batchInput?.value?.trim() || "BT-DEFAULT";
+      const exp = expInput?.value?.trim() || "11/28";
+      const net = Math.max(0, Number((q * r).toFixed(2)));
       const stockInfo = resolvedMed ? self.getEffectiveStockForMed(resolvedMed) : { tracked: false, totalStock: Infinity, remaining: Infinity };
       if (resolvedMed && stockInfo.tracked) {
         if (stockInfo.totalStock <= 0 || stockInfo.remaining <= 0) {
@@ -1333,12 +1383,14 @@ MedHub.billing = {
           focusAndSelect(prodInput);
           return;
         }
-        if ((q + freeQty) > stockInfo.remaining) {
+        if (q > stockInfo.remaining) {
           const remFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(stockInfo.remaining, resolvedMed.pack_size || pack, resolvedMed).shortText : stockInfo.remaining;
           MedHub.toast(`⚠️ Only ${remFmt} stock available for ${resolvedMed.name || prodName}!`, "warning");
-          if (qtyInput) qtyInput.value = Math.max(1, Math.floor(stockInfo.remaining) || stockInfo.remaining);
+          const maxNorm = self.normalizeStripAndTab(0, Math.floor(stockInfo.remaining) || stockInfo.remaining, unitsPerPack);
+          if (stripInput) stripInput.value = maxNorm.strips;
+          if (tabInput) tabInput.value = maxNorm.tabs;
           updateQtySmartHint();
-          focusAndSelect(qtyInput);
+          focusAndSelect(stripInput);
           return;
         }
       }
@@ -1417,10 +1469,9 @@ MedHub.billing = {
       if (packInput) packInput.value = "";
       if (batchInput) batchInput.value = "";
       if (expInput) expInput.value = "";
-      if (qtyInput) qtyInput.value = 1;
-      if (freeInput) freeInput.value = 0;
+      if (stripInput) stripInput.value = 0;
+      if (tabInput) tabInput.value = 0;
       if (rateInput) rateInput.value = "";
-      if (itemDisInput) itemDisInput.value = 0;
       if (amountInput) amountInput.value = "";
       currentSelectedMed = null;
       basePackUnits = 0;
@@ -1449,61 +1500,49 @@ MedHub.billing = {
     };
     document.addEventListener("click", this._docClickHandler);
 
-    // Cart inline edits (Qty / Free / Dis %) (deduplicated across re-renders)
+    // Cart inline edits (Strip / Tab with auto strip carry-over) (deduplicated across re-renders)
     if (this._containerInputHandler) container.removeEventListener?.("input", this._containerInputHandler);
     this._containerInputHandler = (e) => {
       if (self._bindToken !== bindToken) return;
       const target = e.target;
       if (
-        target.classList.contains("cart-qty-input") ||
-        target.classList.contains("cart-free-input") ||
-        target.classList.contains("cart-dis-input")
+        target.classList.contains("cart-strip-input") ||
+        target.classList.contains("cart-tab-input")
       ) {
         const idx = Number(target.dataset.index);
         const it = MedHub.state.cart[idx];
         if (!it) return;
         const rowEl = target.closest("tr");
-        let q = Math.max(1, parseFloat(rowEl?.querySelector(".cart-qty-input")?.value) || 1);
-        let f = Math.max(0, parseFloat(rowEl?.querySelector(".cart-free-input")?.value) || 0);
-        const d = Math.min(100, Math.max(0, parseFloat(rowEl?.querySelector(".cart-dis-input")?.value) || 0));
-        const stockInfo = self.getEffectiveStockForMed(it, idx);
-        if (stockInfo.tracked && (q + f) > stockInfo.remaining) {
-          const maxFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(stockInfo.remaining, it.pack_size || "1x10", it).shortText : stockInfo.remaining;
-          MedHub.toast(`⚠️ ${it.name} ka maximum ${maxFmt} stock available hai!`, "warning");
-          if (target.classList.contains("cart-free-input")) {
-            f = Math.max(0, stockInfo.remaining - q);
-            if (rowEl?.querySelector(".cart-free-input")) rowEl.querySelector(".cart-free-input").value = f;
-          } else {
-            q = Math.max(1, Math.min(q, stockInfo.remaining - f));
-            if (q + f > stockInfo.remaining) {
-              q = Math.max(1, stockInfo.remaining);
-              f = 0;
-              if (rowEl?.querySelector(".cart-free-input")) rowEl.querySelector(".cart-free-input").value = 0;
-            }
-            if (rowEl?.querySelector(".cart-qty-input")) rowEl.querySelector(".cart-qty-input").value = q;
-          }
+        const parsedP = MedHub.parsePackSize ? MedHub.parsePackSize(it.pack_size || "1x10") : { unitsPerPack: 10 };
+        const upp = Math.max(1, Number(it.units_per_pack || parsedP.unitsPerPack || 10));
+        const stripEl = rowEl?.querySelector(".cart-strip-input");
+        const tabEl = rowEl?.querySelector(".cart-tab-input");
+        const sRaw = Math.max(0, Math.floor(parseFloat(stripEl?.value) || 0));
+        const tRaw = Math.max(0, parseFloat(tabEl?.value) || 0);
+        let norm = self.normalizeStripAndTab(sRaw, tRaw, upp);
+        if (norm.totalUnits <= 0) {
+          norm = { strips: 0, tabs: 1, totalUnits: 1, unitsPerPack: upp };
         }
-        it.quantity = q;
-        it.free_qty = f;
+        const stockInfo = self.getEffectiveStockForMed(it, idx);
+        if (stockInfo.tracked && norm.totalUnits > stockInfo.remaining) {
+          const maxFmt = MedHub.formatUnitBreakdown ? MedHub.formatUnitBreakdown(stockInfo.remaining, it.pack_size || "1x10", it).shortText : stockInfo.remaining;
+          MedHub.toast(`⚠️ Maximum ${maxFmt} stock available for ${it.name}!`, "warning");
+          norm = self.normalizeStripAndTab(0, Math.max(1, stockInfo.remaining), upp);
+          if (stripEl) stripEl.value = norm.strips;
+          if (tabEl) tabEl.value = norm.tabs;
+        }
+        it.quantity = norm.totalUnits;
+        it.free_qty = 0;
         it.qty_unit = "tablet";
-        it.total_tablets = Number((q + f).toFixed(2));
-        it.discount_percent = d;
-        it.line_total = Math.max(0, Number((q * (Number(it.rate) || 0) * (1 - d / 100)).toFixed(2)));
+        it.total_tablets = norm.totalUnits;
+        it.discount_percent = 0;
+        it.line_total = Math.max(0, Number((norm.totalUnits * (Number(it.rate) || 0)).toFixed(2)));
         const qHintEl = rowEl?.querySelector(".cart-qty-smart-hint");
         if (qHintEl && MedHub.formatUnitBreakdown) {
-          const qFmt = MedHub.formatUnitBreakdown(q, it.pack_size || "1x10", it);
+          const qFmt = MedHub.formatUnitBreakdown(norm.totalUnits, it.pack_size || "1x10", it);
           qHintEl.textContent = qFmt.packs >= 1 ? qFmt.packBreakdown : qFmt.primaryText;
         }
-        const fHintEl = rowEl?.querySelector(".cart-free-smart-hint");
-        if (fHintEl && MedHub.formatUnitBreakdown) {
-          if (f > 0) {
-            const fFmt = MedHub.formatUnitBreakdown(f, it.pack_size || "1x10", it);
-            fHintEl.textContent = fFmt.packs >= 1 ? fFmt.packBreakdown : fFmt.primaryText;
-          } else {
-            fHintEl.textContent = "";
-          }
-        }
-        const amtCell = rowEl?.querySelector("td:nth-child(10) strong");
+        const amtCell = rowEl?.querySelector("td:nth-child(9) strong");
         if (amtCell) amtCell.innerText = `₹${it.line_total.toFixed(2)}`;
         self.inspectedItem = it;
         if (inspectorEl) inspectorEl.innerHTML = self.renderItemInspector(it);
@@ -1512,6 +1551,26 @@ MedHub.billing = {
     };
     container.addEventListener("input", this._containerInputHandler);
 
+    if (this._containerChangeHandler) container.removeEventListener?.("change", this._containerChangeHandler);
+    this._containerChangeHandler = (e) => {
+      if (self._bindToken !== bindToken) return;
+      const target = e.target;
+      if (target.classList.contains("cart-tab-input") || target.classList.contains("cart-strip-input")) {
+        const idx = Number(target.dataset.index);
+        const it = MedHub.state.cart[idx];
+        if (!it) return;
+        const rowEl = target.closest("tr");
+        const parsedP = MedHub.parsePackSize ? MedHub.parsePackSize(it.pack_size || "1x10") : { unitsPerPack: 10 };
+        const upp = Math.max(1, Number(it.units_per_pack || parsedP.unitsPerPack || 10));
+        const stripEl = rowEl?.querySelector(".cart-strip-input");
+        const tabEl = rowEl?.querySelector(".cart-tab-input");
+        const norm = self.normalizeStripAndTab(stripEl?.value, tabEl?.value, upp);
+        if (stripEl) stripEl.value = norm.strips;
+        if (tabEl) tabEl.value = norm.tabs;
+      }
+    };
+    container.addEventListener("change", this._containerChangeHandler);
+
     // Enter shifting inside Cart table inputs -> next cell or back to Product (deduplicated across re-renders)
     if (this._containerKeydownHandler) container.removeEventListener?.("keydown", this._containerKeydownHandler);
     this._containerKeydownHandler = (e) => {
@@ -1519,13 +1578,12 @@ MedHub.billing = {
       if (e.key !== "Enter") return;
       const target = e.target;
       if (
-        target.classList.contains("cart-qty-input") ||
-        target.classList.contains("cart-free-input") ||
-        target.classList.contains("cart-dis-input")
+        target.classList.contains("cart-strip-input") ||
+        target.classList.contains("cart-tab-input")
       ) {
         e.preventDefault();
         const rowEl = target.closest("tr");
-        const cells = Array.from(rowEl?.querySelectorAll(".cart-qty-input, .cart-free-input, .cart-dis-input") || []);
+        const cells = Array.from(rowEl?.querySelectorAll(".cart-strip-input, .cart-tab-input") || []);
         const pos = cells.indexOf(target);
         if (e.shiftKey) {
           if (pos > 0) focusAndSelect(cells[pos - 1]);
@@ -1912,7 +1970,7 @@ MedHub.billing = {
       const fillerCount = Math.max(0, 3 - MedHub.state.cart.length);
       fillerBody.innerHTML = Array.from({ length: fillerCount }).map(() => `
         <tr class="marg-filler-tr">
-          <td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+          <td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
         </tr>
       `).join("");
     }

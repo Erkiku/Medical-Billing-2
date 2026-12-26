@@ -175,9 +175,105 @@ MedHub.api = {
     return await pipe.request(method, opts);
   },
 
+  _getMedTaxSplitKey() {
+    const scope = (this.getActiveStoreId() || "default").toString().toLowerCase().trim();
+    return `medhub_med_tax_split:${scope}`;
+  },
+
+  _getMedTaxSplitMap() {
+    try {
+      const raw = localStorage.getItem(this._getMedTaxSplitKey());
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  },
+
+  _saveMedTaxSplit(medId, name, cgstPct, sgstPct) {
+    const cgst = Math.max(0, Number(cgstPct) || 0);
+    const sgst = Math.max(0, Number(sgstPct) || 0);
+    const gst = Number((cgst + sgst).toFixed(2));
+    const map = this._getMedTaxSplitMap();
+    const rec = { cgst: Number(cgst.toFixed(2)), sgst: Number(sgst.toFixed(2)), gst };
+    if (medId) map[String(medId)] = rec;
+    const normName = String(name || "").trim().toLowerCase();
+    if (normName) map[`name:${normName}`] = rec;
+    try {
+      localStorage.setItem(this._getMedTaxSplitKey(), JSON.stringify(map));
+    } catch (e) {}
+    return rec;
+  },
+
+  ensureMedicinesTaxSplit(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const map = this._getMedTaxSplitMap();
+    let mapChanged = false;
+    const dbBackfillIds = [];
+
+    const out = list.map(m => {
+      if (!m) return m;
+      const idKey = m.id ? String(m.id) : "";
+      const nameKey = m.name ? `name:${String(m.name).trim().toLowerCase()}` : "";
+      const saved = (idKey && map[idKey]) || (nameKey && map[nameKey]) || null;
+
+      let cgst = m.cgst_percent !== undefined && m.cgst_percent !== null && m.cgst_percent !== ""
+        ? Number(m.cgst_percent)
+        : (saved ? Number(saved.cgst) : null);
+      let sgst = m.sgst_percent !== undefined && m.sgst_percent !== null && m.sgst_percent !== ""
+        ? Number(m.sgst_percent)
+        : (saved ? Number(saved.sgst) : null);
+
+      const hasDbGst = m.gst_percent !== undefined && m.gst_percent !== null && m.gst_percent !== "" && !isNaN(Number(m.gst_percent));
+      const baseGst = saved
+        ? Number(saved.gst)
+        : (hasDbGst ? Number(m.gst_percent) : 12);
+
+      if (cgst === null || isNaN(cgst)) cgst = Number((baseGst / 2).toFixed(2));
+      if (sgst === null || isNaN(sgst)) sgst = Number((baseGst / 2).toFixed(2));
+      const totalGst = Number((cgst + sgst).toFixed(2));
+
+      if (!saved || (idKey && !map[idKey]) || (nameKey && !map[nameKey])) {
+        const rec = { cgst: Number(cgst.toFixed(2)), sgst: Number(sgst.toFixed(2)), gst: totalGst };
+        if (idKey) map[idKey] = rec;
+        if (nameKey) map[nameKey] = rec;
+        mapChanged = true;
+      }
+
+      if (!hasDbGst && idKey && this._isUuid(idKey) && !(this._backfilledGstIds && this._backfilledGstIds.has(idKey))) {
+        dbBackfillIds.push({ id: idKey, gst: totalGst });
+      }
+
+      return {
+        ...m,
+        cgst_percent: Number(cgst.toFixed(2)),
+        sgst_percent: Number(sgst.toFixed(2)),
+        gst_percent: totalGst
+      };
+    });
+
+    if (mapChanged) {
+      try {
+        localStorage.setItem(this._getMedTaxSplitKey(), JSON.stringify(map));
+      } catch (e) {}
+    }
+
+    if (dbBackfillIds.length && MedHub.supabaseClient) {
+      this._backfilledGstIds = this._backfilledGstIds || new Set();
+      dbBackfillIds.forEach(item => {
+        this._backfilledGstIds.add(item.id);
+        Promise.resolve(
+          MedHub.supabaseClient.from("medicines").update({ gst_percent: Math.round(item.gst) }).eq("id", item.id)
+        ).catch(() => {});
+      });
+    }
+
+    return out;
+  },
+
   _normalizeMedicines(rows) {
     const fracByMed = this._getMedFracTotals ? this._getMedFracTotals() : new Map();
-    return (Array.isArray(rows) ? rows : []).map(m => {
+    const mapped = (Array.isArray(rows) ? rows : []).map(m => {
       const fracAdd = Number(fracByMed.get(String(m.id)) || 0);
       const rawQty = Number(m.available_qty) || 0;
       const qty = (fracAdd > 0 && Number.isInteger(rawQty))
@@ -198,6 +294,7 @@ MedHub.api = {
         status: MedHub.computeStockStatus ? MedHub.computeStockStatus(qty) : (qty <= 0 ? "out" : (qty <= 1 ? "low" : "in"))
       };
     });
+    return this.ensureMedicinesTaxSplit(mapped);
   },
 
   async getDashboardSnapshot() {
@@ -3064,11 +3161,12 @@ MedHub.api = {
       }
 
       if (Array.isArray(list)) {
+        list = this.ensureMedicinesTaxSplit(list);
         this._saveLocalMedicines(list);
         if (MedHub.state) MedHub.state.medicines = list;
         return list;
       }
-      const localFallback = this._getLocalMedicines();
+      const localFallback = this.ensureMedicinesTaxSplit(this._getLocalMedicines());
       if (MedHub.state && (!MedHub.state.medicines || !MedHub.state.medicines.length)) {
         MedHub.state.medicines = localFallback;
       }
@@ -3186,23 +3284,32 @@ MedHub.api = {
     let createdMed = null;
     const storeId = this.getActiveStoreId();
 
+    const hasCgst = medData.cgst_percent !== undefined && medData.cgst_percent !== null && medData.cgst_percent !== "";
+    const hasSgst = medData.sgst_percent !== undefined && medData.sgst_percent !== null && medData.sgst_percent !== "";
+    const hasGst = medData.gst_percent !== undefined && medData.gst_percent !== null && medData.gst_percent !== "";
+    const cgstVal = hasCgst ? Math.max(0, Number(medData.cgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : 6);
+    const sgstVal = hasSgst ? Math.max(0, Number(medData.sgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : cgstVal);
+    const gstTotal = Number((cgstVal + sgstVal).toFixed(2));
+    const medDataNorm = { ...medData, cgst_percent: cgstVal, sgst_percent: sgstVal, gst_percent: gstTotal };
+
     const mwMedRes = await this._callMiddleware("inventory", "POST", {
-      body: { medicine: medData, initialBatch }
+      body: { medicine: medDataNorm, initialBatch }
     });
     if (mwMedRes && mwMedRes.medicine && mwMedRes.medicine.id) {
-      createdMed = mwMedRes.medicine;
+      createdMed = { ...mwMedRes.medicine, cgst_percent: cgstVal, sgst_percent: sgstVal, gst_percent: gstTotal };
+      this._saveMedTaxSplit(createdMed.id, createdMed.name, cgstVal, sgstVal);
     }
 
     if (!createdMed && MedHub.supabaseClient) {
       try {
         const basePayload = {
-          name: medData.name,
-          company: medData.company,
-          generic_name: medData.generic_name || "",
-          category: medData.category || "Tablet",
-          mrp: Number(medData.mrp) || 0,
-          gst_percent: Number(medData.gst_percent) || 12,
-          reorder_level: Number(medData.reorder_level) || 10,
+          name: medDataNorm.name,
+          company: medDataNorm.company,
+          generic_name: medDataNorm.generic_name || "",
+          category: medDataNorm.category || "Tablet",
+          mrp: Number(medDataNorm.mrp) || 0,
+          gst_percent: Math.round(gstTotal),
+          reorder_level: Number(medDataNorm.reorder_level) || 10,
           is_active: true
         };
         const payload = { ...basePayload };
@@ -3319,6 +3426,14 @@ MedHub.api = {
 
   async updateMedicine(id, medData) {
     let updatedMed = null;
+    const hasCgst = medData.cgst_percent !== undefined && medData.cgst_percent !== null && medData.cgst_percent !== "";
+    const hasSgst = medData.sgst_percent !== undefined && medData.sgst_percent !== null && medData.sgst_percent !== "";
+    const hasGst = medData.gst_percent !== undefined && medData.gst_percent !== null && medData.gst_percent !== "";
+    const cgstVal = hasCgst ? Math.max(0, Number(medData.cgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : 6);
+    const sgstVal = hasSgst ? Math.max(0, Number(medData.sgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : cgstVal);
+    const gstTotal = Number((cgstVal + sgstVal).toFixed(2));
+    this._saveMedTaxSplit(id, medData.name, cgstVal, sgstVal);
+
     if (MedHub.supabaseClient && id && this._isUuid(String(id))) {
       try {
         const payload = {
@@ -3327,7 +3442,7 @@ MedHub.api = {
           generic_name: medData.generic_name || "",
           category: medData.category || "Tablet",
           mrp: Number(medData.mrp) || 0,
-          gst_percent: Number(medData.gst_percent) || 12,
+          gst_percent: Math.round(gstTotal),
           reorder_level: Number(medData.reorder_level) || 10
         };
         if (medData.salt_composition !== undefined) payload.salt_composition = medData.salt_composition;
@@ -3358,7 +3473,10 @@ MedHub.api = {
       localMeds[localIdx] = {
         ...localMeds[localIdx],
         ...medData,
-        ...(updatedMed || {})
+        ...(updatedMed || {}),
+        cgst_percent: cgstVal,
+        sgst_percent: sgstVal,
+        gst_percent: gstTotal
       };
       this._saveLocalMedicines(localMeds);
       this._syncMedicinesMemCache(localMeds);
@@ -3366,7 +3484,7 @@ MedHub.api = {
       return localMeds[localIdx];
     }
     this._notifyDataUpdated("medicines:");
-    return updatedMed || medData;
+    return { ...(updatedMed || medData), cgst_percent: cgstVal, sgst_percent: sgstVal, gst_percent: gstTotal };
   },
 
   async deleteMedicine(id) {

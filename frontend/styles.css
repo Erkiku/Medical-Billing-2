@@ -6062,11 +6062,10 @@ input[type="number"] {
 .marg-spreadsheet-table thead th.col-pack { width: 78px; min-width: 78px; }
 .marg-spreadsheet-table thead th.col-batch { width: 96px; min-width: 96px; }
 .marg-spreadsheet-table thead th.col-exp { width: 76px; min-width: 76px; }
-.marg-spreadsheet-table thead th.col-qty { width: 68px; min-width: 68px; }
-.marg-spreadsheet-table thead th.col-free { width: 62px; min-width: 62px; }
-.marg-spreadsheet-table thead th.col-mrp { width: 80px; min-width: 80px; }
-.marg-spreadsheet-table thead th.col-dis { width: 62px; min-width: 62px; }
-.marg-spreadsheet-table thead th.col-amt { width: 88px; min-width: 88px; }
+.marg-spreadsheet-table thead th.col-strip { width: 66px; min-width: 66px; }
+.marg-spreadsheet-table thead th.col-tab { width: 72px; min-width: 72px; }
+.marg-spreadsheet-table thead th.col-mrp { width: 82px; min-width: 82px; }
+.marg-spreadsheet-table thead th.col-amt { width: 92px; min-width: 92px; }
 
 .marg-spreadsheet-table tbody td {
   border: 1px solid #e2e8f0;
