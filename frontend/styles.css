@@ -2182,7 +2182,7 @@ input[type="number"] {
 }
 
 .app-layout.pos-full-mode .page-container {
-  padding: 10px 14px 12px 14px;
+  padding: 6px 10px 8px 10px;
   width: 100%;
   max-width: 100%;
 }
@@ -5019,7 +5019,7 @@ input[type="number"] {
 .marg-blue-header {
   background: linear-gradient(90deg, #1e40af, #2563eb);
   color: #ffffff;
-  padding: 8px 14px;
+  padding: 5px 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -5927,16 +5927,16 @@ input[type="number"] {
 .marg-party-header {
   background: #fdfbf7;
   border-bottom: 1.5px solid #cbd5e1;
-  padding: 10px 14px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .marg-party-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -6003,9 +6003,9 @@ input[type="number"] {
 
 .marg-erp-input {
   width: 100%;
-  height: 33px;
-  padding: 4px 9px;
-  font-size: 13px;
+  height: 28px;
+  padding: 3px 8px;
+  font-size: 12px;
   font-weight: 600;
   color: #0f172a;
   background: #ffffff;
@@ -6024,50 +6024,56 @@ input[type="number"] {
 .marg-spreadsheet-wrap {
   width: 100%;
   overflow-x: auto;
-  overflow-y: visible;
+  overflow-y: auto;
+  max-height: clamp(185px, 38vh, 340px);
   background: #ffffff;
   border-bottom: 1.5px solid #cbd5e1;
 }
 
 .marg-spreadsheet-table {
   width: 100%;
-  min-width: 980px;
+  min-width: 960px;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .marg-spreadsheet-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   background: #eff6ff;
   color: #1e3a8a;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.35px;
   text-transform: uppercase;
-  padding: 8px 6px;
+  padding: 5px 5px;
   border: 1px solid #cbd5e1;
   text-align: center;
   white-space: nowrap;
 }
 
 .marg-spreadsheet-table thead th.col-prod {
-  min-width: 245px;
+  min-width: 225px;
   text-align: left;
-  padding-left: 10px;
+  padding-left: 8px;
 }
 
-.marg-spreadsheet-table thead th.col-pack { width: 86px; min-width: 86px; }
-.marg-spreadsheet-table thead th.col-batch { width: 112px; min-width: 112px; }
-.marg-spreadsheet-table thead th.col-exp { width: 92px; min-width: 92px; }
-.marg-spreadsheet-table thead th.col-qty { width: 74px; min-width: 74px; }
-.marg-spreadsheet-table thead th.col-free { width: 68px; min-width: 68px; }
-.marg-spreadsheet-table thead th.col-mrp { width: 92px; min-width: 92px; }
-.marg-spreadsheet-table thead th.col-dis { width: 70px; min-width: 70px; }
-.marg-spreadsheet-table thead th.col-amt { width: 98px; min-width: 98px; }
+.marg-spreadsheet-table thead th.col-pack { width: 78px; min-width: 78px; }
+.marg-spreadsheet-table thead th.col-batch { width: 96px; min-width: 96px; }
+.marg-spreadsheet-table thead th.col-exp { width: 76px; min-width: 76px; }
+.marg-spreadsheet-table thead th.col-qty { width: 68px; min-width: 68px; }
+.marg-spreadsheet-table thead th.col-free { width: 62px; min-width: 62px; }
+.marg-spreadsheet-table thead th.col-mrp { width: 80px; min-width: 80px; }
+.marg-spreadsheet-table thead th.col-dis { width: 62px; min-width: 62px; }
+.marg-spreadsheet-table thead th.col-amt { width: 88px; min-width: 88px; }
 
 .marg-spreadsheet-table tbody td {
   border: 1px solid #e2e8f0;
-  padding: 5px 6px;
+  padding: 2px 5px;
   vertical-align: middle;
+  font-size: 11.5px;
+  line-height: 1.15;
 }
 
 .marg-active-entry-row {
@@ -6082,15 +6088,15 @@ input[type="number"] {
 }
 
 .marg-cell-td {
-  padding: 3px !important;
+  padding: 2px !important;
 }
 
 .marg-grid-input {
   width: 100%;
-  height: 31px;
-  min-height: 31px;
-  padding: 3px 6px;
-  font-size: 12.5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 2px 5px;
+  font-size: 12px;
   font-weight: 600;
   color: #0f172a;
   background: #ffffff;
@@ -6099,6 +6105,23 @@ input[type="number"] {
   outline: none;
   box-sizing: border-box;
   transition: all 0.12s ease;
+}
+
+.marg-cart-row .marg-grid-input {
+  height: 22px;
+  min-height: 22px;
+  padding: 1px 5px;
+  font-size: 11.5px;
+}
+
+.marg-cart-row .badge-code,
+.marg-cart-row .badge-exp-month {
+  padding: 1px 5px;
+  font-size: 10.5px;
+}
+
+.marg-cart-row .btn-icon-danger {
+  padding: 2px 4px;
 }
 
 .marg-cart-row .sub-text,
@@ -6260,8 +6283,8 @@ input[type="number"] {
   color: #ffffff;
   border: none;
   border-radius: 4px;
-  padding: 6px 10px;
-  font-size: 11.5px;
+  padding: 4px 8px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -6281,7 +6304,7 @@ input[type="number"] {
 }
 
 .marg-filler-tr td {
-  height: 28px;
+  height: 19px;
   background: #fdfbf7;
   border-color: #eef2f7 !important;
 }
@@ -6304,7 +6327,7 @@ input[type="number"] {
 }
 
 .marg-foot-panel {
-  padding: 12px 14px;
+  padding: 8px 11px;
   border-right: 1px solid #cbd5e1;
 }
 
@@ -6319,7 +6342,7 @@ input[type="number"] {
 }
 
 .marg-panel-title {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
   color: #1e3a8a;
   text-transform: uppercase;
@@ -6329,18 +6352,18 @@ input[type="number"] {
 .marg-inspector-grid {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11.5px;
   color: #334155;
 }
 
 .marg-insp-row {
   display: grid;
   grid-template-columns: 68px 1fr 78px 1fr;
-  gap: 6px;
+  gap: 4px;
   align-items: center;
   border-bottom: 1px dashed #e2e8f0;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
 
 .marg-insp-row span {
@@ -6359,22 +6382,22 @@ input[type="number"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .marg-received-row .marg-erp-input {
-  max-width: 165px;
+  max-width: 155px;
 }
 
 .marg-shortcut-bar {
   background: #1e3a8a;
   color: #eff6ff;
-  padding: 6px 14px;
+  padding: 4px 12px;
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
-  font-size: 11px;
+  gap: 14px;
+  font-size: 10.5px;
   border-radius: 0 0 8px 8px;
 }
 

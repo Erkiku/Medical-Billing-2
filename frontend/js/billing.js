@@ -146,7 +146,7 @@ MedHub.billing = {
       year: "numeric"
     }).replace(/\//g, "-");
     const activeInspect = this.inspectedItem || MedHub.state.cart[MedHub.state.cart.length - 1] || null;
-    const fillerCount = Math.max(0, 6 - MedHub.state.cart.length);
+    const fillerCount = Math.max(0, 3 - MedHub.state.cart.length);
     const nrxStats = MedHub.api?.getNrxDispenseStats ? MedHub.api.getNrxDispenseStats() : { peopleCount: 0, totalUnits: 0 };
     const activeNrxItems = this.getNrxItems ? this.getNrxItems(MedHub.state.cart) : [];
     const showNrxRow = activeNrxItems.length > 0;
@@ -504,19 +504,19 @@ MedHub.billing = {
           </td>
           <td class="text-center">
             ${packStr}
-            <div style="font-size:9.5px;color:#64748b;white-space:nowrap;">${unitsPerPack} ${(MedHub.getUnitLabels ? MedHub.getUnitLabels(it).packUnit : "tabs/pk")}</div>
+            <div style="font-size:8.5px;color:#64748b;white-space:nowrap;line-height:1;">${unitsPerPack} ${(MedHub.getUnitLabels ? MedHub.getUnitLabels(it).packUnit : "tabs/pk")}</div>
           </td>
           <td class="text-center"><span class="badge-code">${it.batch_no || "BT-DEFAULT"}</span></td>
           <td class="text-center"><span class="badge-exp-month">${MedHub.formatExpiry(it.expiry_date)}</span></td>
           <td class="text-right">
             <input type="number" class="marg-grid-input cart-qty-input text-right" min="1" max="${it.max_stock || 9999}"
               value="${it.quantity}" data-index="${idx}" />
-            <div class="cart-qty-smart-hint" style="font-size:9.5px;color:#1d4ed8;white-space:nowrap;line-height:1.1;margin-top:2px;">${qtyHint}</div>
+            <div class="cart-qty-smart-hint" style="font-size:8.5px;color:#1d4ed8;white-space:nowrap;line-height:1;margin-top:1px;">${qtyHint}</div>
           </td>
           <td class="text-right">
             <input type="number" class="marg-grid-input cart-free-input text-right" min="0"
               value="${freeVal}" data-index="${idx}" />
-            <div class="cart-free-smart-hint" style="font-size:9.5px;color:#16a34a;white-space:nowrap;line-height:1.1;margin-top:2px;">${freeHint}</div>
+            <div class="cart-free-smart-hint" style="font-size:8.5px;color:#16a34a;white-space:nowrap;line-height:1;margin-top:1px;">${freeHint}</div>
           </td>
           <td class="text-right">₹${Number(it.mrp ?? it.rate).toFixed(2)}</td>
           <td class="text-right">
@@ -1909,7 +1909,7 @@ MedHub.billing = {
 
     if (tableBody) tableBody.innerHTML = this.renderCartRows();
     if (fillerBody) {
-      const fillerCount = Math.max(0, 6 - MedHub.state.cart.length);
+      const fillerCount = Math.max(0, 3 - MedHub.state.cart.length);
       fillerBody.innerHTML = Array.from({ length: fillerCount }).map(() => `
         <tr class="marg-filler-tr">
           <td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>

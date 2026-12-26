@@ -47,7 +47,7 @@ MedHub.login = {
             <div class="login-top-left-brand">
               <!-- CADUCEUS MEDICAL LOGO (UPLOADED USER EMBLEM) -->
               <div class="template-cross-icon">
-                <img src="images/login-caduceus-logo.png?v=20261206c" alt="MediCare Medical Logo" class="template-login-logo-img" />
+                <img src="images/login-caduceus-logo.png?v=20261206d" alt="MediCare Medical Logo" class="template-login-logo-img" />
               </div>
               ${this.currentStep === 2 ? `<span class="template-top-brand-text">MediCare Medical</span>` : ''}
             </div>
@@ -1049,7 +1049,7 @@ MedHub.login = {
             ` : `
               <div class="sub-pay-upi-grid">
                 <div class="sub-qr-box">
-                  <img src="images/subscription-upi-qr.png?v=20261206c" alt="Official Store UPI Payment QR" style="width:190px;max-width:100%;height:auto;border-radius:12px;border:1px solid #cbd5e1;background:#fff;display:block;margin:0 auto;" />
+                  <img src="images/subscription-upi-qr.png?v=20261206d" alt="Official Store UPI Payment QR" style="width:190px;max-width:100%;height:auto;border-radius:12px;border:1px solid #cbd5e1;background:#fff;display:block;margin:0 auto;" />
                   <div style="font-size:11px;color:#475569;margin-top:8px;font-weight:600;">Scan using Google Pay / PhonePe / Paytm</div>
                 </div>
                 <div class="sub-utr-box">
