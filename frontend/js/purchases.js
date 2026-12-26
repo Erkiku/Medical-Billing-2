@@ -681,95 +681,112 @@ MedHub.purchases = {
       : "";
 
     const escAttr = (v) => String(v ?? "").replace(/"/g, "&quot;");
+    const entryCode = existingPurchase?.bill_no
+      ? `P${String(existingPurchase.bill_no).padStart(6, "0")}`
+      : `P${String((this.purchasesList?.length || 0) + 1).padStart(6, "0")}`;
+    const nowDt = new Date();
+    const headerClockStr = `${nowDt.toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-")}|${nowDt.toLocaleDateString("en-US", { weekday: "short" })}|P|${nowDt.toLocaleTimeString("en-IN", { hour12: false })}`;
 
     modalWrap.innerHTML = `
       <div class="modal-overlay purchase-modal-overlay">
-        <div class="modal-box purchase-modal-box">
-          <div class="modal-header-dialog" style="padding: 16px 28px; border-bottom: 1.5px solid var(--cream-border); display: flex; justify-content: space-between; align-items: center;">
-            <div>
-              <h3 class="modal-dialog-title" style="margin: 0; font-size: 18px; color: var(--black-deep);">
-                ${isEdit ? `Edit Supplier Purchase & Stock Inward — ${initInvNo}` : "Record Supplier Purchase & Stock Inward"}
-              </h3>
-              <p style="margin: 3px 0 0; font-size: 12px; color: var(--black-soft);">
-                ${isEdit ? "Update supplier invoice, medicines, batches, rates, discounts & payment details" : "Add purchased medicines, batch numbers, purchase rates, discounts & auto-inward stock"}
-              </p>
+        <div class="modal-box purchase-modal-box pur-marg-shell">
+          <!-- TOP MARG PURCHASE HEADER BAR -->
+          <div class="pur-marg-topbar">
+            <div class="pur-marg-top-left">
+              <span class="pur-marg-title">${isEdit ? `EDIT PURCHASE ENTRY — ${escAttr(initInvNo)}` : "PURCHASE ENTRY"}</span>
+              <span class="pur-marg-sub-pill">⌨️ Enter ↵ Next • Empty Medicine + Enter ➔ Payment</span>
             </div>
-            <button type="button" class="btn-dialog-close" id="btn-close-pur-modal">${MedHub.icons.close}</button>
+            <div class="pur-marg-top-right">
+              <span class="pur-marg-clock-pill">${headerClockStr}</span>
+              <button type="button" class="pur-marg-top-btn primary" id="btn-pur-new-medicine" title="Add a brand new medicine directly to Catalog">
+                + New Medicine
+              </button>
+              <button type="button" class="pur-marg-top-btn" id="btn-add-pur-item" title="Add another medicine row">
+                + Add Item
+              </button>
+              <button type="button" class="pur-marg-close-btn" id="btn-close-pur-modal" title="Close">${MedHub.icons.close}</button>
+            </div>
           </div>
 
-          <form id="purchase-form" class="purchase-modal-body">
-            <!-- 1. SUPPLIER & INVOICE DETAILS -->
-            <div class="form-row-3" style="display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 14px;">
-              <div class="form-group">
-                <label class="form-label">Supplier / Distributor <span class="req">*</span></label>
-                <input 
-                  type="text" 
-                  id="pur-supplier" 
-                  class="input-field" 
-                  list="pur-suppliers-datalist" 
-                  placeholder="Select or type supplier name" 
-                  value="${escAttr(initSupplier)}"
-                  required 
-                />
-                <datalist id="pur-suppliers-datalist">
-                  ${suppliers.map(s => `<option value="${s.name}">${s.name} (${s.phone || 'Supplier'})</option>`).join("")}
-                </datalist>
+          <form id="purchase-form" class="purchase-modal-body pur-marg-body">
+            <!-- 1. MARG 2-ROW PARTY & ENTRY HEADER -->
+            <div class="pur-marg-party-header">
+              <div class="pur-marg-party-row">
+                <div class="pur-marg-pf pur-marg-pf-name">
+                  <label class="pur-marg-lbl" for="pur-supplier">Name <span class="req">*</span> :</label>
+                  <input 
+                    type="text" 
+                    id="pur-supplier" 
+                    class="pur-marg-input" 
+                    list="pur-suppliers-datalist" 
+                    placeholder="Select or type supplier / distributor" 
+                    value="${escAttr(initSupplier)}"
+                    required 
+                  />
+                  <datalist id="pur-suppliers-datalist">
+                    ${suppliers.map(s => `<option value="${s.name}">${s.name} (${s.phone || 'Supplier'})</option>`).join("")}
+                  </datalist>
+                </div>
+                <div class="pur-marg-pf pur-marg-pf-date">
+                  <label class="pur-marg-lbl" for="pur-date">Date :</label>
+                  <input type="date" id="pur-date" class="pur-marg-input" value="${escAttr(initDate)}" required />
+                </div>
               </div>
-
-              <div class="form-group">
-                <label class="form-label">Supplier Invoice No <span class="req">*</span></label>
-                <input 
-                  type="text" 
-                  id="pur-inv-no" 
-                  class="input-field" 
-                  placeholder="e.g. INV-98210" 
-                  value="${escAttr(initInvNo)}" 
-                  required 
-                />
-              </div>
-
-              <div class="form-group">
-                <label class="form-label">Purchase Date</label>
-                <input type="date" id="pur-date" class="input-field" value="${escAttr(initDate)}" required />
+              <div class="pur-marg-party-row">
+                <div class="pur-marg-pf pur-marg-pf-entry">
+                  <span class="pur-marg-lbl">Entry No :</span>
+                  <span class="pur-marg-val-txt">${entryCode}</span>
+                </div>
+                <div class="pur-marg-pf pur-marg-pf-partyno">
+                  <label class="pur-marg-lbl" for="pur-inv-no">Party No <span class="req">*</span> :</label>
+                  <input 
+                    type="text" 
+                    id="pur-inv-no" 
+                    class="pur-marg-input" 
+                    placeholder="e.g. INV-98210" 
+                    value="${escAttr(initInvNo)}" 
+                    required 
+                  />
+                </div>
+                <div class="pur-marg-pf pur-marg-pf-mode">
+                  <label class="pur-marg-lbl" for="pur-payment-mode">Pay Mode :</label>
+                  <select id="pur-payment-mode" class="pur-marg-input">
+                    <option value="BANK TRANSFER" ${initPayMode === 'BANK TRANSFER' ? 'selected' : ''}>Bank Transfer</option>
+                    <option value="CASH" ${initPayMode === 'CASH' ? 'selected' : ''}>Cash</option>
+                    <option value="UPI" ${initPayMode === 'UPI' ? 'selected' : ''}>UPI</option>
+                    <option value="CREDIT / DUE" ${initPayMode.includes('CREDIT') || initPayMode.includes('DUE') ? 'selected' : ''}>Credit / Due</option>
+                  </select>
+                </div>
+                <div class="pur-marg-pf pur-marg-pf-type">
+                  <span class="pur-marg-lbl">Type :</span>
+                  <span class="pur-marg-val-txt">LOCAL</span>
+                </div>
               </div>
             </div>
 
-            <!-- 2. MEDICINES PURCHASED TABLE (FULL DETAILS) -->
-            <div style="margin-top: 20px;">
-              <div class="pur-section-title">
-                <span>📦 Purchased Medicines & Rates Breakdown</span>
-                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                  <span style="font-size: 11.5px; color: var(--black-soft); font-weight: 600;">⌨️ ENTER ↵ switches box • Empty Medicine + Enter ➔ Discount / Payment</span>
-                  <button type="button" class="btn-cat-action btn-cat-action-primary" id="btn-pur-new-medicine" style="font-size: 12px; font-weight: 700; padding: 6px 12px;" title="Add a brand new medicine directly to Catalog">
-                    + New Medicine
-                  </button>
-                  <button type="button" class="btn-outline-sm" id="btn-add-pur-item" style="font-size: 12px; font-weight: 700;">
-                    + Add Medicine Item
-                  </button>
-                </div>
-              </div>
-
-              <!-- Floating High-Contrast Medicine Selector Dropdown (replaces faint OS datalist) -->
+            <!-- 2. MARG SPREADSHEET MEDICINES GRID -->
+            <div class="pur-marg-grid-area">
+              <!-- Floating High-Contrast Medicine Selector Dropdown -->
               <div id="pur-floating-med-dropdown" class="pur-med-dropdown" style="display: none;"></div>
 
-              <div style="overflow-x: auto; border: 1px solid var(--cream-border); border-radius: 8px;">
-                <table class="pur-items-table" id="pur-items-table">
+              <div class="pur-marg-table-scroll">
+                <table class="pur-items-table pur-marg-items-table" id="pur-items-table">
                   <thead>
                     <tr>
-                      <th style="width: 28px; text-align: center;">Sr.</th>
-                      <th style="min-width: 155px;">Description *</th>
-                      <th style="width: 78px;">Pack</th>
-                      <th style="width: 82px;">Batch *</th>
-                      <th style="width: 94px;">Exp. *</th>
+                      <th style="width: 28px; text-align: center;">#</th>
+                      <th style="min-width: 170px; text-align: left;">PRODUCT</th>
+                      <th style="width: 78px;">PACK</th>
+                      <th style="width: 82px;">BATCH</th>
+                      <th style="width: 92px;">EXPIRY</th>
                       <th style="width: 56px;">HSN</th>
-                      <th style="width: 64px;">MRP (₹)</th>
-                      <th style="width: 54px;">Qty *</th>
-                      <th style="width: 62px;">Free</th>
-                      <th style="width: 64px;" title="Sell Return Quantity deducted from bill & inward stock">Sell Ret.</th>
-                      <th style="width: 68px;">Rate (₹) *</th>
-                      <th style="width: 52px;">Dis%</th>
-                      <th style="width: 74px;">Amount (₹)</th>
-                      <th style="width: 72px;">N.Rate (₹)</th>
+                      <th style="width: 64px;">M.R.P.</th>
+                      <th style="width: 56px;">QTY</th>
+                      <th style="width: 60px;">FREE</th>
+                      <th style="width: 58px;" title="Sell Return Quantity deducted from bill & inward stock">RET</th>
+                      <th style="width: 68px;">P.RATE/S</th>
+                      <th style="width: 52px;">DIS1%</th>
+                      <th style="width: 76px;">AMOUNT</th>
+                      <th style="width: 72px;">N.RATE</th>
                       <th style="width: 32px; text-align: center;">✕</th>
                     </tr>
                   </thead>
@@ -780,64 +797,83 @@ MedHub.purchases = {
               </div>
             </div>
 
-            <!-- 3. LIVE TOTALS, DISCOUNT & PAYMENT DETAILS -->
-            <div class="pur-summary-banner">
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Total Medicines</span>
-                <span class="pur-stat-val" id="pur-total-items-count">0 Items</span>
+            <!-- 3. MARG 3-COLUMN BOTTOM INSPECTOR, TAX & SUMMARY LEDGER -->
+            <div class="pur-marg-footer">
+              <!-- LEFT: ACTIVE ITEM INSPECTOR (EXACT SCREENSHOT LEFT PANE) -->
+              <div class="pur-marg-foot-col pur-marg-insp-col">
+                <div class="pur-marg-insp-line">
+                  <span class="pur-marg-lbl">Item :</span>
+                  <strong id="pur-insp-name" class="pur-marg-insp-blue">Select or type medicine</strong>
+                </div>
+                <div class="pur-marg-insp-grid2">
+                  <div><span class="pur-marg-lbl">Batch :</span> <strong id="pur-insp-batch">—</strong></div>
+                  <div><span class="pur-marg-lbl">Stock :</span> <strong id="pur-insp-stock">—</strong></div>
+                  <div><span class="pur-marg-lbl">Expiry :</span> <span id="pur-insp-exp">—</span></div>
+                  <div><span class="pur-marg-lbl">Tax :</span> <span id="pur-insp-tax">SGST + CGST</span></div>
+                  <div><span class="pur-marg-lbl">M.R.P. :</span> <strong id="pur-insp-mrp">₹0.00</strong></div>
+                  <div><span class="pur-marg-lbl">N.Rate :</span> <strong id="pur-insp-nrate">₹0.00</strong></div>
+                  <div><span class="pur-marg-lbl">Free/Ret :</span> <span id="pur-insp-freeret">0 / 0</span></div>
+                  <div><span class="pur-marg-lbl">HSN :</span> <span id="pur-insp-hsn">3004</span></div>
+                </div>
+                <div class="pur-marg-cal-bar" id="pur-insp-cal">
+                  Cal: Qty=0, Free=0, P:1x10, T:0%+0%, H:3004, [0.00]
+                </div>
               </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Total Units</span>
-                <span class="pur-stat-val" id="pur-total-qty-count">0 Packs</span>
+
+              <!-- CENTER: BILL VALUE, ITEMS, TAX BREAKUP, PAID & BALANCE -->
+              <div class="pur-marg-foot-col pur-marg-mid-col">
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k pur-marg-k-blue">Bill Value :</span>
+                  <strong class="pur-marg-kv-v pur-marg-k-blue" id="pur-total-amount-display">₹0.00</strong>
+                </div>
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k pur-marg-k-green">Items / Qty :</span>
+                  <span class="pur-marg-kv-v pur-marg-k-green">
+                    <span id="pur-total-items-count">0 Items</span> • <span id="pur-total-qty-count">0 Packs</span>
+                  </span>
+                </div>
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k">SGST + CGST :</span>
+                  <span class="pur-marg-kv-v" id="pur-gst-amount-display">₹0.00</span>
+                </div>
+                <div class="pur-marg-kv-sub" id="pur-sgst-cgst-sub">SGST ₹0.00 + CGST ₹0.00</div>
+                <div class="pur-marg-kv-row" style="margin-top: 4px;">
+                  <label class="pur-marg-kv-k" for="pur-paid-amount">Paid (₹) :</label>
+                  <input type="number" step="0.01" min="0" id="pur-paid-amount" class="pur-marg-input pur-marg-num-sm" placeholder="Paid ₹" value="${initPaidVal}" />
+                </div>
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k">Balance :</span>
+                  <strong class="pur-marg-kv-v" id="pur-balance-display">₹0.00</strong>
+                </div>
               </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Taxable Amount</span>
-                <span class="pur-stat-val" id="pur-taxable-amount-display">₹0.00</span>
-              </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Total Discount</span>
-                <span class="pur-stat-val" style="color: #16a34a;" id="pur-total-discount-display">-₹0.00</span>
-              </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">GST (SGST + CGST)</span>
-                <span class="pur-stat-val" id="pur-gst-amount-display">₹0.00</span>
-                <span style="font-size: 10.5px; color: #64748b; font-weight: 600;" id="pur-sgst-cgst-sub">SGST ₹0.00 + CGST ₹0.00</span>
-              </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Net Purchase Total</span>
-                <span class="pur-stat-val" style="color: #1d4ed8;" id="pur-total-amount-display">₹0.00</span>
-              </div>
-              <div class="pur-summary-stat">
-                <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 3px;">
-                  <span class="pur-stat-label">Extra Discount</span>
-                  <div class="disc-type-toggle" id="pur-discount-type-toggle">
-                    <button type="button" class="disc-type-btn pur-disc-type-btn ${initExtraDiscType === 'AMOUNT' ? 'active' : ''}" data-type="AMOUNT" title="Discount in Rupees (₹)">₹</button>
-                    <button type="button" class="disc-type-btn pur-disc-type-btn ${initExtraDiscType === 'PERCENT' ? 'active' : ''}" data-type="PERCENT" title="Discount in Percentage (%)">%</button>
+
+              <!-- RIGHT: VALUE OF GOODS, DISCOUNT, EXTRA DISCOUNT & ACTION BUTTONS -->
+              <div class="pur-marg-foot-col pur-marg-right-col">
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k pur-marg-k-blue">VALUE OF GOODS :</span>
+                  <strong class="pur-marg-kv-v" id="pur-taxable-amount-display">₹0.00</strong>
+                </div>
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k pur-marg-k-blue">DISCOUNT :</span>
+                  <strong class="pur-marg-kv-v" style="color: #15803d;" id="pur-total-discount-display">-₹0.00</strong>
+                </div>
+                <div class="pur-marg-kv-row">
+                  <span class="pur-marg-kv-k pur-marg-k-blue">EXTRA DISC :</span>
+                  <div style="display:flex;align-items:center;gap:4px;">
+                    <div class="disc-type-toggle" id="pur-discount-type-toggle">
+                      <button type="button" class="disc-type-btn pur-disc-type-btn ${initExtraDiscType === 'AMOUNT' ? 'active' : ''}" data-type="AMOUNT" title="Discount in Rupees (₹)">₹</button>
+                      <button type="button" class="disc-type-btn pur-disc-type-btn ${initExtraDiscType === 'PERCENT' ? 'active' : ''}" data-type="PERCENT" title="Discount in Percentage (%)">%</button>
+                    </div>
+                    <input type="number" step="0.01" min="0" id="pur-bill-discount" class="pur-marg-input pur-marg-num-sm" value="${initExtraDisc}" />
                   </div>
                 </div>
-                <input type="number" step="0.01" min="0" id="pur-bill-discount" class="input-field" style="width: 105px; padding: 4px 8px; font-size: 14px; font-weight: 700; text-align: right;" value="${initExtraDisc}" />
+                <div class="pur-marg-action-btns">
+                  <button type="button" class="btn-dialog-cancel pur-marg-btn-cancel" id="btn-cancel-pur-modal">Cancel</button>
+                  <button type="submit" id="btn-save-pur-modal" class="pur-marg-btn-save">
+                    ${isEdit ? "💾 Update Purchase" : "💾 Save Purchase"}
+                  </button>
+                </div>
               </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Payment Mode</span>
-                <select id="pur-payment-mode" class="input-field" style="padding: 4px 8px; font-size: 13px;">
-                  <option value="BANK TRANSFER" ${initPayMode === 'BANK TRANSFER' ? 'selected' : ''}>Bank Transfer</option>
-                  <option value="CASH" ${initPayMode === 'CASH' ? 'selected' : ''}>Cash</option>
-                  <option value="UPI" ${initPayMode === 'UPI' ? 'selected' : ''}>UPI</option>
-                  <option value="CREDIT / DUE" ${initPayMode.includes('CREDIT') || initPayMode.includes('DUE') ? 'selected' : ''}>Credit / Due</option>
-                </select>
-              </div>
-              <div class="pur-summary-stat">
-                <span class="pur-stat-label">Paid Amount (₹)</span>
-                <input type="number" step="0.01" min="0" id="pur-paid-amount" class="input-field" style="width: 140px; padding: 4px 8px; font-size: 14px; font-weight: 700;" placeholder="Enter paid amount" value="${initPaidVal}" />
-              </div>
-            </div>
-
-            <!-- 4. MODAL FOOTER -->
-            <div class="modal-dialog-footer" style="margin-top: 22px; display: flex; justify-content: flex-end; gap: 12px;">
-              <button type="button" class="btn-dialog-cancel" id="btn-cancel-pur-modal">Cancel</button>
-              <button type="submit" id="btn-save-pur-modal" class="btn-dialog-save" style="background: #2563eb !important; color: #ffffff !important; font-weight: 700;">
-                ${isEdit ? "💾 Update Purchase & Inward Stock" : "💾 Save Purchase & Inward Stock"}
-              </button>
             </div>
           </form>
         </div>
@@ -1301,8 +1337,54 @@ MedHub.purchases = {
 
         if (amountInput) amountInput.value = calc.gross.toFixed(2);
         if (nRateInput) nRateInput.value = calc.netRate.toFixed(2);
+        updateInspectorForRow(tr, calc, packInfo);
         recalcSummary();
       };
+
+      const updateInspectorForRow = (rowEl, calcData = null, pInfo = null) => {
+        const nm = rowEl.querySelector(".pur-item-name")?.value.trim() || "—";
+        const bNo = rowEl.querySelector(".pur-item-batch")?.value.trim() || "—";
+        const hsnV = rowEl.querySelector(".pur-item-hsn")?.value.trim() || "—";
+        const mrpV = Number(rowEl.querySelector(".pur-item-mrp")?.value) || 0;
+        const pA = rowEl.querySelector(".pur-item-pack-a")?.value.trim() || "1";
+        const pB = rowEl.querySelector(".pur-item-pack-b")?.value.trim() || "10";
+        const expEl = rowEl.querySelector("select.expiry-my-select") ? rowEl : null;
+        const expM = expEl ? (rowEl.querySelector(".expiry-month-select")?.value || "") : "";
+        const expY = expEl ? (rowEl.querySelector(".expiry-year-select")?.value || "") : "";
+        const expTxt = (expM && expY) ? `${expM}/${String(expY).slice(-2)}` : "—";
+        const sgstV = Number(rowEl.querySelector(".pur-item-sgst")?.value) || 0;
+        const cgstV = Number(rowEl.querySelector(".pur-item-cgst")?.value) || 0;
+        const qV = Number(rowEl.querySelector(".pur-item-qty")?.value) || 0;
+        const fRaw = rowEl.querySelector(".pur-item-free")?.value.trim() || "0";
+        const rV = Number(rowEl.querySelector(".pur-item-return")?.value) || 0;
+        const nrV = calcData ? calcData.netRate : (Number(rowEl.querySelector(".pur-item-nrate")?.value) || 0);
+        const catMed = medicines.find(m => m.name && m.name.trim().toLowerCase() === nm.toLowerCase());
+        const stockText = catMed ? `${catMed.available_qty || 0} pks` : "New / 0";
+
+        const elName = document.getElementById("pur-insp-name");
+        const elBatch = document.getElementById("pur-insp-batch");
+        const elExp = document.getElementById("pur-insp-exp");
+        const elStock = document.getElementById("pur-insp-stock");
+        const elMrp = document.getElementById("pur-insp-mrp");
+        const elNrate = document.getElementById("pur-insp-nrate");
+        const elTax = document.getElementById("pur-insp-tax");
+        const elFreeret = document.getElementById("pur-insp-freeret");
+        const elHsn = document.getElementById("pur-insp-hsn");
+        const elCal = document.getElementById("pur-insp-cal");
+        if (elName) elName.textContent = `${nm} (${pA}x${pB})`;
+        if (elBatch) elBatch.textContent = bNo;
+        if (elExp) elExp.textContent = expTxt;
+        if (elStock) elStock.textContent = stockText;
+        if (elMrp) elMrp.textContent = `₹${mrpV.toFixed(2)}`;
+        if (elNrate) elNrate.textContent = `₹${Number(nrV).toFixed(2)}`;
+        if (elTax) elTax.textContent = `SGST ${sgstV}% + CGST ${cgstV}%`;
+        if (elFreeret) elFreeret.textContent = `${fRaw} / -${rV}`;
+        if (elHsn) elHsn.textContent = hsnV;
+        if (elCal) elCal.textContent = `Qty:${qV}, Free:${fRaw}, P:${pA}x${pB}, T:${cgstV}+${sgstV}T, H:${hsnV}, [${Number(nrV).toFixed(2)}]`;
+      };
+
+      tr.addEventListener("focusin", () => updateInspectorForRow(tr));
+      tr.addEventListener("click", () => updateInspectorForRow(tr));
 
       packAInput?.addEventListener("input", calcRow);
       packBInput?.addEventListener("input", calcRow);
@@ -1406,11 +1488,18 @@ MedHub.purchases = {
       if (elSgstCgst) elSgstCgst.innerText = `SGST ₹${summary.totalSgst.toFixed(2)} + CGST ₹${summary.totalCgst.toFixed(2)}`;
 
       const elTotal = document.getElementById("pur-total-amount-display");
-      if (elTotal) {
-        const displayTotal = (isEdit && summary.itemCount === 0 && Number(existingPurchase?.total_amount) > 0)
-          ? Number(existingPurchase.total_amount)
-          : summary.netTotal;
-        elTotal.innerText = `₹${displayTotal.toFixed(2)}`;
+      const displayTotal = (isEdit && summary.itemCount === 0 && Number(existingPurchase?.total_amount) > 0)
+        ? Number(existingPurchase.total_amount)
+        : summary.netTotal;
+      if (elTotal) elTotal.innerText = `₹${displayTotal.toFixed(2)}`;
+
+      const paidInp = document.getElementById("pur-paid-amount");
+      const paidVal = paidInp && paidInp.value !== "" ? (Number(paidInp.value) || 0) : 0;
+      const balanceAmt = Number((displayTotal - paidVal).toFixed(2));
+      const elBal = document.getElementById("pur-balance-display");
+      if (elBal) {
+        elBal.innerText = `₹${balanceAmt.toFixed(2)}`;
+        elBal.style.color = balanceAmt > 0.01 ? "#dc2626" : "#15803d";
       }
 
       return summary;
@@ -1437,6 +1526,7 @@ MedHub.purchases = {
 
     document.getElementById("pur-paid-amount")?.addEventListener("input", (e) => {
       e.target.dataset.touched = "true";
+      recalcSummary();
     });
 
     // Populate pre-filled items in Edit mode, or 1 initial empty row in New mode
