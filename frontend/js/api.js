@@ -129,8 +129,10 @@ MedHub.api = {
     this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const key = `medicines:${storeId || "default"}`;
-    this._bumpCacheVer(key);
+    const dashKey = `dashboard:${storeId || "default"}`;
+    this._bumpCacheVer(key, dashKey);
     this._memCache.set(key, { ts: Date.now(), data: list });
+    this._memCache.delete(dashKey);
     if (MedHub.state) MedHub.state.medicines = list;
   },
 
@@ -139,8 +141,10 @@ MedHub.api = {
     this._ensureCacheContext();
     const storeId = this.getActiveStoreId();
     const key = `bills:${storeId || "default"}`;
-    this._bumpCacheVer(key);
+    const dashKey = `dashboard:${storeId || "default"}`;
+    this._bumpCacheVer(key, dashKey);
     this._memCache.set(key, { ts: Date.now(), data: list });
+    this._memCache.delete(dashKey);
   },
 
   _syncPurchasesMemCache(list) {
@@ -172,8 +176,13 @@ MedHub.api = {
   },
 
   _normalizeMedicines(rows) {
+    const fracByMed = this._getMedFracTotals ? this._getMedFracTotals() : new Map();
     return (Array.isArray(rows) ? rows : []).map(m => {
-      const qty = Number(m.available_qty) || 0;
+      const fracAdd = Number(fracByMed.get(String(m.id)) || 0);
+      const rawQty = Number(m.available_qty) || 0;
+      const qty = (fracAdd > 0 && Number.isInteger(rawQty))
+        ? Number((rawQty + fracAdd).toFixed(4))
+        : rawQty;
       const normMrp = Number(m.mrp) > 0 ? Number(m.mrp) : (Number(m.selling_rate) || 0);
       const inferredCat = typeof MedHub.inferMedicineCategory === "function" ? MedHub.inferMedicineCategory(m.name) : "";
       const normCat = (!m.category || (m.category === "Tablet" && inferredCat && inferredCat !== "Tablet"))
@@ -4639,38 +4648,69 @@ MedHub.api = {
 
   async _resolveBillItemRefsInSupabase(itemsList) {
     if (!MedHub.supabaseClient || !Array.isArray(itemsList) || !itemsList.length) return;
+    const storeId = this.getActiveStoreId();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const isNotExpired = (b) => !b?.expiry_date || String(b.expiry_date).slice(0, 10) > todayIso;
+
     for (const item of itemsList) {
-      let medId = this._isUuid(item.medicine_id) ? String(item.medicine_id) : null;
+      let medId = this._isUuid(item._resolvedMedId || item.medicine_id) ? String(item._resolvedMedId || item.medicine_id) : null;
       if (!medId) {
         const medName = String(item.name || item.medicine_name || "").trim();
         if (medName) {
-          try {
-            const { data: mRows } = await MedHub.supabaseClient
-              .from("medicines")
-              .select("id")
-              .ilike("name", medName)
-              .limit(1);
-            if (Array.isArray(mRows) && mRows[0]?.id) {
-              medId = mRows[0].id;
-            }
-          } catch (e) {}
+          for (const pat of [medName, `%${medName}%`]) {
+            try {
+              const { data: mRows } = await this._queryByStoreScope((withStore) => {
+                let q = MedHub.supabaseClient
+                  .from("medicines")
+                  .select("id, pack_size")
+                  .ilike("name", pat)
+                  .limit(1);
+                if (withStore && storeId) {
+                  q = storeId === 1 ? q.or("store_id.eq.1,store_id.is.null") : q.eq("store_id", storeId);
+                }
+                return q;
+              }, storeId, "medicines");
+              if (Array.isArray(mRows) && mRows[0]?.id) {
+                medId = mRows[0].id;
+                if (!item.pack_size && mRows[0].pack_size) item.pack_size = mRows[0].pack_size;
+                break;
+              }
+            } catch (e) {}
+          }
         }
+      } else if (!item.pack_size && !item.units_per_pack) {
+        try {
+          const { data: mRows } = await MedHub.supabaseClient
+            .from("medicines")
+            .select("id, pack_size")
+            .eq("id", medId)
+            .limit(1);
+          if (Array.isArray(mRows) && mRows[0]?.pack_size) item.pack_size = mRows[0].pack_size;
+        } catch (e) {}
       }
       if (medId) item._resolvedMedId = medId;
 
-      if (!this._isUuid(item.batch_id) && medId) {
+      if (medId) {
         try {
-          const { data: batches } = await MedHub.supabaseClient
+          const { data: rawBatches } = await MedHub.supabaseClient
             .from("medicine_batches")
-            .select("id, batch_no, expiry_date, quantity")
+            .select("id, medicine_id, batch_no, expiry_date, quantity")
             .eq("medicine_id", medId)
             .order("expiry_date", { ascending: true });
-          if (Array.isArray(batches) && batches.length) {
-            item._medBatchesSnapshot = batches;
+          const batches = this._applyBatchFracToList(Array.isArray(rawBatches) ? rawBatches : []);
+          if (batches.length) {
+            item._medBatchesSnapshot = rawBatches;
+            const reqBatchId = this._isUuid(item._resolvedBatchId || item.batch_id) ? String(item._resolvedBatchId || item.batch_id) : null;
             const normBt = String(item.batch_no || "").trim().toLowerCase();
-            const chosen = batches.find(b => normBt && String(b.batch_no || "").trim().toLowerCase() === normBt && Number(b.quantity) > 0)
-              || batches.find(b => Number(b.quantity) > 0)
-              || batches[0];
+            const chosen =
+              (reqBatchId && batches.find(b => String(b.id) === reqBatchId && Number(b.quantity) > 0 && isNotExpired(b))) ||
+              (normBt && batches.find(b => String(b.batch_no || "").trim().toLowerCase() === normBt && Number(b.quantity) > 0 && isNotExpired(b))) ||
+              batches.find(b => Number(b.quantity) > 0 && isNotExpired(b)) ||
+              (reqBatchId && batches.find(b => String(b.id) === reqBatchId && Number(b.quantity) > 0)) ||
+              (normBt && batches.find(b => String(b.batch_no || "").trim().toLowerCase() === normBt && Number(b.quantity) > 0)) ||
+              batches.find(b => Number(b.quantity) > 0) ||
+              (reqBatchId && batches.find(b => String(b.id) === reqBatchId)) ||
+              batches[0];
             if (chosen?.id) {
               item._resolvedBatchId = chosen.id;
               if (!item.batch_no && chosen.batch_no) item.batch_no = chosen.batch_no;
@@ -4681,61 +4721,102 @@ MedHub.api = {
     }
   },
 
-  async _deductBatchInSupabase(batchId, qtySum, medId = null, preloadedBatches = null) {
-    if (!MedHub.supabaseClient || !batchId || qtySum <= 0) return;
-    const fracMap = this._getBatchFracMap();
-    const hasFracOnBatch = Boolean(fracMap[String(batchId)] && Number(fracMap[String(batchId)].remFrac) > 0);
-    const canTryRpc = this._schemaFlags.hasDecrementBatchRpc !== false && Number.isInteger(qtySum) && !hasFracOnBatch && !preloadedBatches;
-    if (canTryRpc) {
-      const { error: rpcErr } = await MedHub.supabaseClient.rpc("decrement_batch_qty", {
-        b_id: batchId,
-        qty: qtySum
-      });
-      if (!rpcErr) {
-        this._schemaFlags.hasDecrementBatchRpc = true;
-        return;
-      }
-      if (this._isSchemaError(rpcErr)) {
-        this._schemaFlags.hasDecrementBatchRpc = false;
-      }
-    }
-
-    let batches = Array.isArray(preloadedBatches) ? this._applyBatchFracToList(preloadedBatches) : null;
-    if (!batches) {
-      const { data: curB } = await MedHub.supabaseClient
-        .from("medicine_batches")
-        .select("id, medicine_id, quantity, expiry_date")
-        .eq("id", batchId)
+  async _deductMedicineDirectInSupabase(medId, qtySum) {
+    if (!MedHub.supabaseClient || !medId || qtySum <= 0) return;
+    try {
+      const { data: mRow } = await MedHub.supabaseClient
+        .from("medicines")
+        .select("id, available_qty")
+        .eq("id", medId)
         .maybeSingle();
-      if (!curB) return;
-      const curWithFrac = this._applyBatchFracToList([curB])[0];
-      const resolvedMedId = medId || curWithFrac.medicine_id || null;
-      const curQty = Number(curWithFrac.quantity) || 0;
-      if (curQty >= qtySum || !resolvedMedId) {
-        await this._patchBatchQtyInSupabase(batchId, curQty - qtySum, resolvedMedId);
-        return;
+      if (mRow && mRow.available_qty !== undefined && mRow.available_qty !== null) {
+        const cur = Number(mRow.available_qty) || 0;
+        const next = Math.max(0, Number((cur - qtySum).toFixed(4)));
+        const { error } = await MedHub.supabaseClient
+          .from("medicines")
+          .update({ available_qty: next })
+          .eq("id", medId);
+        if (error) {
+          await MedHub.supabaseClient
+            .from("medicines")
+            .update({ available_qty: Math.max(0, Math.floor(next)) })
+            .eq("id", medId);
+        }
       }
+    } catch (e) {}
+  },
+
+  async _deductBatchInSupabase(batchId, qtySum, medId = null, preloadedBatches = null) {
+    if (!MedHub.supabaseClient || qtySum <= 0) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const sortFefo = (list, primaryId) => {
+      const isNotExpired = (b) => !b?.expiry_date || String(b.expiry_date).slice(0, 10) > todayIso;
+      return [...(list || [])].sort((a, b) => {
+        const aExpOk = isNotExpired(a) ? 1 : 0;
+        const bExpOk = isNotExpired(b) ? 1 : 0;
+        if (aExpOk !== bExpOk) return bExpOk - aExpOk;
+        const aPrim = (primaryId && String(a.id) === String(primaryId)) ? 1 : 0;
+        const bPrim = (primaryId && String(b.id) === String(primaryId)) ? 1 : 0;
+        if (aPrim !== bPrim) return bPrim - aPrim;
+        return String(a.expiry_date || "9999").localeCompare(String(b.expiry_date || "9999"));
+      });
+    };
+
+    let batches = Array.isArray(preloadedBatches) && preloadedBatches.length
+      ? this._applyBatchFracToList(preloadedBatches)
+      : null;
+    let resolvedMedId = medId || null;
+
+    if (!batches && resolvedMedId) {
       const { data: allB } = await MedHub.supabaseClient
         .from("medicine_batches")
         .select("id, medicine_id, quantity, expiry_date")
         .eq("medicine_id", resolvedMedId)
         .order("expiry_date", { ascending: true });
-      const activeAll = this._applyBatchFracToList(allB || []).filter(x => Number(x.quantity) > 0);
-      batches = activeAll.length ? [curWithFrac, ...activeAll.filter(x => String(x.id) !== String(batchId))] : [curWithFrac];
-    } else {
-      const primary = batches.find(x => String(x.id) === String(batchId));
-      if (primary) batches = [primary, ...batches.filter(x => String(x.id) !== String(batchId))];
+      if (Array.isArray(allB) && allB.length) {
+        batches = this._applyBatchFracToList(allB);
+      }
     }
 
+    if (!batches && batchId) {
+      const { data: curB } = await MedHub.supabaseClient
+        .from("medicine_batches")
+        .select("id, medicine_id, quantity, expiry_date")
+        .eq("id", batchId)
+        .maybeSingle();
+      if (curB) {
+        const curWithFrac = this._applyBatchFracToList([curB])[0];
+        resolvedMedId = resolvedMedId || curWithFrac.medicine_id || null;
+        const curQty = Number(curWithFrac.quantity) || 0;
+        if (curQty >= qtySum || !resolvedMedId) {
+          await this._patchBatchQtyInSupabase(batchId, curQty - qtySum, resolvedMedId);
+          return;
+        }
+        const { data: allB } = await MedHub.supabaseClient
+          .from("medicine_batches")
+          .select("id, medicine_id, quantity, expiry_date")
+          .eq("medicine_id", resolvedMedId)
+          .order("expiry_date", { ascending: true });
+        const activeAll = this._applyBatchFracToList(allB || []).filter(x => Number(x.quantity) > 0);
+        batches = activeAll.length ? [curWithFrac, ...activeAll.filter(x => String(x.id) !== String(batchId))] : [curWithFrac];
+      }
+    }
+
+    if (!batches || !batches.length) {
+      if (resolvedMedId) await this._deductMedicineDirectInSupabase(resolvedMedId, qtySum);
+      return;
+    }
+
+    const ordered = sortFefo(batches, batchId);
     let remaining = qtySum;
-    for (const b of batches) {
-      if (remaining <= 0) break;
+    for (const b of ordered) {
+      if (remaining <= 0.0001) break;
       const curQty = Number(b.quantity) || 0;
-      if (curQty <= 0 && String(b.id) !== String(batchId)) continue;
+      if (curQty <= 0) continue;
       const take = Math.min(curQty, remaining);
       b.quantity = Math.max(0, Number((curQty - take).toFixed(4)));
       remaining = Number((remaining - take).toFixed(4));
-      await this._patchBatchQtyInSupabase(b.id, b.quantity, medId || b.medicine_id || null);
+      await this._patchBatchQtyInSupabase(b.id, b.quantity, resolvedMedId || b.medicine_id || null);
     }
   },
 
@@ -4913,12 +4994,14 @@ MedHub.api = {
             baseItems.push(baseItem);
             extItems.push(extItem);
 
-            if (batchIdValid && qtyUsed > 0) {
-              const prev = batchDeductMap.get(batchIdValid);
+            if ((batchIdValid || medIdValid) && qtyUsed > 0) {
+              const dedKey = batchIdValid ? String(batchIdValid) : `MED:${medIdValid}`;
+              const prev = batchDeductMap.get(dedKey);
               if (prev) {
                 prev.qtySum += qtyUsed;
               } else {
-                batchDeductMap.set(batchIdValid, {
+                batchDeductMap.set(dedKey, {
+                  batchId: batchIdValid || null,
                   qtySum: qtyUsed,
                   medId: medIdValid,
                   batches: item._medBatchesSnapshot || null
@@ -4948,8 +5031,8 @@ MedHub.api = {
 
           const batchPromises = skipStockDeduct
             ? []
-            : Array.from(batchDeductMap.entries()).map(([batchIdValid, info]) =>
-                this._deductBatchInSupabase(batchIdValid, info.qtySum, info.medId, info.batches)
+            : Array.from(batchDeductMap.values()).map((info) =>
+                this._deductBatchInSupabase(info.batchId, info.qtySum, info.medId, info.batches)
               );
 
           const paymentPromise = Number(billData.paid_amount) > 0
@@ -5432,7 +5515,8 @@ MedHub.api = {
               billData.notes || "",
               billData.doctor_phone,
               billData.sales_return_meta || existingLocalForMeta?.sales_return_meta || null,
-              items
+              items,
+              billData.nrx_meta || existingLocalForMeta?.nrx_meta || null
             ),
             customer_name: safeCustName,
             customer_mobile: billData.customer_mobile || "",
@@ -5489,6 +5573,14 @@ MedHub.api = {
           const batchReconcilePromises = Array.from(netBatchDelta.entries())
             .filter(([, delta]) => Math.abs(delta) > 0.0001)
             .map(async ([batchIdValid, delta]) => {
+              if (delta < 0) {
+                await this._deductBatchInSupabase(
+                  batchIdValid,
+                  Number(Math.abs(delta).toFixed(4)),
+                  batchMedMap.get(batchIdValid) || null
+                );
+                return;
+              }
               const { data: curB } = await MedHub.supabaseClient
                 .from("medicine_batches")
                 .select("id, medicine_id, quantity")
