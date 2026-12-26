@@ -2215,6 +2215,8 @@ MedHub.billing = {
       modalWrap = document.createElement("div");
       modalWrap.id = "invoice-modal-container";
       document.body.appendChild(modalWrap);
+    } else if (modalWrap.parentElement && modalWrap.parentElement !== document.body) {
+      document.body.appendChild(modalWrap);
     }
 
     document.body.classList.add("modal-open");
@@ -2228,7 +2230,15 @@ MedHub.billing = {
       year: "numeric"
     }).replace(/\//g, "-");
 
-    const items = (bill.items && bill.items.length) ? bill.items : (bill.bill_items || []);
+    let items = (Array.isArray(bill.items) && bill.items.length)
+      ? bill.items
+      : (Array.isArray(bill.bill_items) ? bill.bill_items : []);
+    if (!items.length && typeof bill.items === "string" && bill.items.trim()) {
+      try {
+        const parsedItems = JSON.parse(bill.items);
+        if (Array.isArray(parsedItems)) items = parsedItems;
+      } catch (e) {}
+    }
     const retMeta = bill.sales_return_meta || null;
     const retItemsList = Array.isArray(retMeta?.returned_items) ? retMeta.returned_items : [];
     const salesReturnReceiptHtml = retMeta && retItemsList.length ? `
@@ -2615,14 +2625,27 @@ MedHub.billing = {
       if (banner) banner.style.display = "none";
     });
 
-    // 1-Click Direct Print trigger function (Zero further argument)
+    // 1-Click Direct Print trigger function (Strictly isolates ONLY the single invoice)
+    const clearSinglePrintClass = () => {
+      document.body.classList?.remove?.("printing-single-invoice");
+    };
     const triggerDirectPrint = () => {
+      document.body.classList?.add?.("modal-open");
+      document.body.classList?.add?.("printing-single-invoice");
       if (normalView && digitalView) {
         tabNormal?.classList.add("active");
         tabDigital?.classList.remove("active");
         normalView.style.display = "block";
         digitalView.style.display = "none";
       }
+      if (window.addEventListener) {
+        const onAfterPrint = () => {
+          clearSinglePrintClass();
+          window.removeEventListener?.("afterprint", onAfterPrint);
+        };
+        window.addEventListener("afterprint", onAfterPrint);
+      }
+      setTimeout(clearSinglePrintClass, 1500);
       window.print();
     };
 
@@ -2637,7 +2660,8 @@ MedHub.billing = {
         this._printKeyHandler = null;
       }
       modalWrap.innerHTML = "";
-      document.body.classList.remove("modal-open");
+      document.body.classList?.remove?.("modal-open");
+      clearSinglePrintClass();
     };
 
     // Keyboard shortcut: Pressing Enter triggers Direct Print immediately

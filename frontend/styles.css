@@ -4760,10 +4760,35 @@ input[type="number"] {
     padding: 0 !important;
   }
 
-  /* When invoice modal is open, completely hide the background app */
+  /* When invoice modal or single invoice print is active, completely hide the background app */
+  body.printing-single-invoice #app,
   body.modal-open #app,
-  body:has(#invoice-modal-container .modal-overlay) #app {
+  body:has(#invoice-modal-container .modal-overlay) #app,
+  body:has(#printable-invoice) #app {
     display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  /* Never dump all bills list (22 pages) or POS cart grid when printing from browser menu without an invoice open */
+  body[data-page="invoices"]:not(.printing-single-invoice):not(:has(#printable-invoice)) #app .table-card,
+  body[data-page="invoices"]:not(.printing-single-invoice):not(:has(#printable-invoice)) #app .page-header-flex,
+  body[data-page="invoices"]:not(.printing-single-invoice):not(:has(#printable-invoice)) #app .security-banner-bar,
+  body[data-page="billing"]:not(.printing-single-invoice):not(:has(#printable-invoice)) #app .marg-erp-shell {
+    display: none !important;
+  }
+
+  body[data-page="invoices"]:not(.printing-single-invoice):not(:has(#printable-invoice)) .page-container::before {
+    content: "Please click the Print button on the specific bill row to print a single invoice.";
+    display: block;
+    padding: 18px;
+    border: 1.5px dashed #94a3b8;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+    text-align: center;
   }
 
   /* When printing a single Purchase Record Details modal, hide ALL background Purchase list & cards */

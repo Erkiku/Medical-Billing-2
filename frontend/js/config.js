@@ -558,7 +558,7 @@ MedHub.COPYRIGHT_TEXT = "© 2026 MediCare Pharma OS. All Rights Reserved.";
 MedHub.renderLogo = function (size = 42) {
   return `
     <div class="brand-logo-emblem medicare-logo-wrap" style="width:${size}px;height:${size}px;flex-shrink:0;">
-      <img src="images/medicare-logo.png?v=20261205d" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
+      <img src="images/medicare-logo.png?v=20261206a" alt="MediCare Medical Emblem" width="${size}" height="${size}" class="brand-caduceus-img" />
     </div>
     <div class="brand-text-wrap">
       <span class="brand-title">Medi<span class="brand-title-hub">Care</span></span>
@@ -920,7 +920,7 @@ MedHub.getStorePrintLogo = function (store) {
     return String(s.custom_logo_image).trim();
   }
   if (/sagar/i.test(String(s.store_name || ""))) {
-    return "images/sagar-print-logo.png?v=20261205d";
+    return "images/sagar-print-logo.png?v=20261206a";
   }
   return "";
 };
@@ -1112,7 +1112,8 @@ MedHub.readMonthYearValue = function (idPrefix, rootEl) {
 };
 
 MedHub.numberToWords = function (amount) {
-  const num = Math.round(Number(amount) || 0);
+  const rawNum = Math.round(Number(amount) || 0);
+  const num = Math.abs(rawNum);
   if (num === 0) return "Rs. Zero only";
 
   const a = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
@@ -1127,7 +1128,7 @@ MedHub.numberToWords = function (amount) {
     return convert(Math.floor(n / 10000000)) + " Crore" + (n % 10000000 !== 0 ? " " + convert(n % 10000000) : "");
   }
 
-  return "Rs. " + convert(num) + " only";
+  return `${rawNum < 0 ? "-" : ""}Rs. ${convert(num)} only`;
 };
 
 MedHub.toast = function (message, type = "info") {

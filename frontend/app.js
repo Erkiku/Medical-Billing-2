@@ -146,9 +146,40 @@ MedHub.router = {
       this.logout();
     });
 
-    // Global keyboard shortcuts (F1 = Billing, F2 = Inventory, etc.)
-    window.addEventListener("keydown", (e) => {
+    // Global keyboard shortcuts (F1 = Billing, F2 = Inventory, Ctrl+P single-bill print guard)
+    if (this._globalKeyHandler) {
+      window.removeEventListener?.("keydown", this._globalKeyHandler);
+    }
+    this._globalKeyHandler = (e) => {
       if (!MedHub.state.isAuthenticated) return;
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "p") {
+        const singleInvoiceEl = document.querySelector("#invoice-modal-container #printable-invoice");
+        if (singleInvoiceEl) {
+          e.preventDefault();
+          document.getElementById("btn-do-print")?.click();
+          return;
+        }
+        const purchasePrintEl = document.getElementById("printable-purchase-detail");
+        if (purchasePrintEl) {
+          e.preventDefault();
+          document.getElementById("btn-print-purchase-detail")?.click();
+          return;
+        }
+        if (this.currentPage === "invoices") {
+          e.preventDefault();
+          MedHub.toast("Click the Print button next to the bill row you want to print.", "info");
+          return;
+        }
+        if (this.currentPage === "billing") {
+          e.preventDefault();
+          if (MedHub.state.cart?.length > 0) {
+            document.getElementById("btn-save-print")?.click();
+          } else {
+            MedHub.toast("Add medicines to cart before printing a bill.", "warning");
+          }
+          return;
+        }
+      }
       if (e.key === "F1") {
         e.preventDefault();
         this.navigate("billing");
@@ -159,7 +190,8 @@ MedHub.router = {
         e.preventDefault();
         this.navigate("invoices");
       }
-    });
+    };
+    window.addEventListener("keydown", this._globalKeyHandler);
   },
 
   navigate(pageId) {
@@ -170,6 +202,7 @@ MedHub.router = {
     if (appLayoutEl) appLayoutEl.classList.toggle("pos-full-mode", isPosFull);
     if (typeof document !== "undefined" && document.body?.classList) {
       document.body.classList.toggle("pos-full-mode", isPosFull);
+      if (document.body.dataset) document.body.dataset.page = pageId || "";
     }
     if (MedHub.middleware && typeof MedHub.middleware.onRouteEnter === "function") {
       MedHub.middleware.onRouteEnter(pageId);
@@ -270,7 +303,8 @@ MedHub.router = {
     const banner = document.getElementById("superadmin-return-banner");
     if (banner) banner.style.display = "none";
     if (typeof document !== "undefined" && document.body?.classList) {
-      document.body.classList.remove("pos-full-mode");
+      document.body.classList.remove("pos-full-mode", "modal-open", "printing-single-invoice");
+      if (document.body.dataset) delete document.body.dataset.page;
     }
 
     if (MedHub.login) {

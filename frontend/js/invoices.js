@@ -536,9 +536,14 @@ MedHub.invoices = {
       const viewBtn = e.target.closest(".btn-view-invoice");
       if (viewBtn) {
         const id = viewBtn.dataset.id;
-        const bill = self.billsList.find(b => String(b.id) === String(id) || String(b.bill_no) === String(id));
+        const bill = self.billsList.find(b => String(b.id) === String(id) || String(b.bill_no) === String(id))
+          || self.getFilteredBills().find(b => String(b.id) === String(id) || String(b.bill_no) === String(id));
         if (bill) {
-          MedHub.billing.showInvoiceModal(bill);
+          try {
+            await MedHub.billing.showInvoiceModal(bill);
+          } catch (err) {
+            MedHub.toast("Unable to open invoice preview. Please refresh and try again.", "error");
+          }
         } else {
           MedHub.toast("Invoice details not found", "warning");
         }
