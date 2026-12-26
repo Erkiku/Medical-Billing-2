@@ -122,7 +122,7 @@ MedHub.reports = {
                   <th>Patient Name &amp; Address</th>
                   <th>Prescribing Doctor</th>
                   <th>Medicine Name &amp; Salt</th>
-                  <th>NRx Rx / ID Ref</th>
+                  <th>Aadhaar / NRx Ref</th>
                   <th>Batch</th>
                   <th>Qty</th>
                   <th>Schedule</th>

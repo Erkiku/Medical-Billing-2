@@ -224,16 +224,18 @@ MedHub.billing = {
             <div id="doc-mandatory-banner" class="marg-doc-compliance-banner" style="display:none;"></div>
             <div id="nrx-compliance-row" class="marg-nrx-compliance-row" style="display:${showNrxRow ? "flex" : "none"};">
               <div class="marg-nrx-input-group">
-                <label class="marg-pf-lbl" for="nrx-reg-no">NRx Rx / ID Ref <span class="req">*</span></label>
-                <input type="text" id="nrx-reg-no" class="marg-erp-input" autocomplete="off"
-                  placeholder="Enter Prescription / ID Ref No. (auto-saved for future billing)"
-                  value="${escAttr(MedHub.state.nrxRef || "")}" />
+                <label class="marg-pf-lbl" for="nrx-reg-no">Patient Aadhaar Card No. <span class="req">*</span></label>
+                <input type="tel" id="nrx-reg-no" class="marg-erp-input" autocomplete="off"
+                  maxlength="14"
+                  placeholder="Enter 12-digit Aadhaar Card No. (Mandatory for NRx)"
+                  value="${escAttr(MedHub.api?.formatAadhaarNumber ? (MedHub.api.formatAadhaarNumber(MedHub.state.nrxRef) || MedHub.state.nrxRef || "") : (MedHub.state.nrxRef || ""))}" />
                 <span id="nrx-saved-hint" class="marg-nrx-hint"></span>
               </div>
               <button type="button" id="btn-nrx-people-summary" class="marg-nrx-badge-btn" title="View patients who received NRx medicine">
                 NRx Dispensed: <strong id="nrx-people-count-val">${nrxStats.peopleCount}</strong> People ▾
               </button>
             </div>
+            <div id="nrx-returning-history" class="marg-nrx-returning-box" style="display:none;"></div>
           </div>
 
           <!-- UNIFIED MARG ERP SPREADSHEET ENTRY + LEDGER TABLE -->
@@ -554,17 +556,41 @@ MedHub.billing = {
     if (docMobile) docMobile.value = MedHub.state.doctor.phone || "";
     if (nrxRegInput) nrxRegInput.value = MedHub.state.nrxRef || "";
 
-    const tryPrefillNrxForCustomer = () => {
-      if (!nrxRegInput || self.getNrxItems().length === 0) return;
-      if (self._nrxEditedByUser && String(nrxRegInput.value || "").trim()) return;
-      const saved = MedHub.api?.lookupSavedNrxRef?.(MedHub.state.customer.name, MedHub.state.customer.mobile);
-      if (saved && saved.nrx_ref) {
-        nrxRegInput.value = saved.nrx_ref;
-        MedHub.state.nrxRef = saved.nrx_ref;
-        if (nrxSavedHint) nrxSavedHint.textContent = "Saved NRx record applied";
-      } else if (nrxSavedHint && !String(nrxRegInput.value || "").trim()) {
+    const tryPrefillNrxForCustomer = (fromAadhaarInput = false) => {
+      const custNameVal = MedHub.state.customer.name;
+      const custMobVal = MedHub.state.customer.mobile;
+      const curAadhaarVal = MedHub.state.nrxRef;
+      const histInfo = MedHub.api?.getNrxCustomerHistory
+        ? MedHub.api.getNrxCustomerHistory(custNameVal, custMobVal, curAadhaarVal)
+        : null;
+
+      if (histInfo && histInfo.matched) {
+        // Fill empty customer/doctor details when Aadhaar or Mobile identifies a returning NRx patient
+        if (fromAadhaarInput && !String(custNameVal || "").trim() && histInfo.patientName && custName) {
+          custName.value = histInfo.patientName;
+          MedHub.state.customer.name = histInfo.patientName;
+        }
+        if (!String(custMobVal || "").trim() && histInfo.patientMobile && custMobile) {
+          custMobile.value = histInfo.patientMobile;
+          MedHub.state.customer.mobile = histInfo.patientMobile;
+        }
+        if (!String(MedHub.state.customer.address || "").trim() && histInfo.patientAddress && custAddress) {
+          custAddress.value = histInfo.patientAddress;
+          MedHub.state.customer.address = histInfo.patientAddress;
+        }
+        if (!fromAadhaarInput && nrxRegInput && self.getNrxItems().length > 0 && (!self._nrxEditedByUser || !String(nrxRegInput.value || "").trim())) {
+          const formatted = histInfo.nrxRef || (MedHub.api?.formatAadhaarNumber ? MedHub.api.formatAadhaarNumber(histInfo.aadhaarNo) : histInfo.aadhaarNo);
+          if (formatted) {
+            nrxRegInput.value = formatted;
+            MedHub.state.nrxRef = formatted;
+            nrxRegInput.classList?.remove("marg-input-error");
+            if (nrxSavedHint) nrxSavedHint.textContent = "Saved patient Aadhaar & NRx history loaded";
+          }
+        }
+      } else if (nrxSavedHint && !String(nrxRegInput?.value || "").trim()) {
         nrxSavedHint.textContent = "";
       }
+      self.renderReturningNrxHistory(histInfo);
     };
 
     const renderDocDropdown = (queryText = "") => {
@@ -656,9 +682,21 @@ MedHub.billing = {
     if (nrxRegInput) {
       const syncNrxRef = (e) => {
         self._nrxEditedByUser = true;
-        MedHub.state.nrxRef = e.target.value;
+        const rawDigits = String(e.target.value || "").replace(/\D/g, "").slice(0, 12);
+        const formatted = MedHub.api?.formatAadhaarNumber ? MedHub.api.formatAadhaarNumber(rawDigits) : rawDigits;
+        if (rawDigits.length > 0) {
+          nrxRegInput.value = formatted;
+          MedHub.state.nrxRef = formatted;
+        } else {
+          MedHub.state.nrxRef = e.target.value;
+        }
         nrxRegInput.classList?.remove("marg-input-error");
-        if (nrxSavedHint) nrxSavedHint.textContent = e.target.value.trim() ? "Will save for future NRx bills" : "";
+        if (nrxSavedHint) {
+          nrxSavedHint.textContent = rawDigits.length === 12
+            ? "12-digit Aadhaar verified — will save for future billing"
+            : (rawDigits.length > 0 ? `Enter ${12 - rawDigits.length} more digits for 12-digit Aadhaar` : "");
+        }
+        if (rawDigits.length === 12) tryPrefillNrxForCustomer(true);
       };
       nrxRegInput.addEventListener("input", syncNrxRef);
       nrxRegInput.addEventListener("change", syncNrxRef);
@@ -1704,6 +1742,42 @@ MedHub.billing = {
     });
   },
 
+  renderReturningNrxHistory(histInfo = null) {
+    const box = document.getElementById("nrx-returning-history");
+    if (!box) return;
+    const info = histInfo || (MedHub.api?.getNrxCustomerHistory
+      ? MedHub.api.getNrxCustomerHistory(MedHub.state.customer?.name, MedHub.state.customer?.mobile, MedHub.state.nrxRef)
+      : null);
+    if (!info || !info.matched || !Array.isArray(info.history) || !info.history.length) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    const aadhaarDisplay = info.nrxRef || (MedHub.api?.formatAadhaarNumber ? MedHub.api.formatAadhaarNumber(info.aadhaarNo) : info.aadhaarNo) || "Recorded";
+    const rowsHtml = info.history.slice(0, 5).map(h => {
+      const dStr = MedHub.formatDate ? MedHub.formatDate(h.billDate || h.date) : (h.billDate || h.date || "—");
+      const medsSummary = Array.isArray(h.medicines) && h.medicines.length
+        ? h.medicines.map(m => `${m.name || "NRx Medicine"} (${m.qty || h.units || 0})`).join(", ")
+        : `${h.units || 0} units`;
+      return `
+        <div class="marg-nrx-ret-item">
+          <span class="marg-nrx-ret-date">${dStr}</span>
+          <span class="marg-nrx-ret-bill">Bill ${h.billNo || "—"}</span>
+          <span class="marg-nrx-ret-meds">${medsSummary}</span>
+          <span class="marg-nrx-ret-doc">${h.doctorName || "Self"}${h.doctorPhone ? ` (${h.doctorPhone})` : ""}</span>
+        </div>
+      `;
+    }).join("");
+    box.innerHTML = `
+      <div class="marg-nrx-ret-head">
+        <span>🪪 <strong>Returning NRx Patient Record Found:</strong> ${info.patientName || "Customer"}${info.patientMobile ? ` (${info.patientMobile})` : ""} &nbsp;|&nbsp; Aadhaar: <strong>${aadhaarDisplay}</strong></span>
+        <span class="marg-nrx-ret-count">${info.visitCount} Previous ${info.visitCount === 1 ? "Visit" : "Visits"} • ${info.totalUnits} Total Units</span>
+      </div>
+      <div class="marg-nrx-ret-list">${rowsHtml}</div>
+    `;
+    box.style.display = "block";
+  },
+
   updateDoctorComplianceUI() {
     const controlledItems = this.getControlledDoctorRequiredItems();
     const nrxItems = this.getNrxItems();
@@ -1728,7 +1802,9 @@ MedHub.billing = {
       if (isRequired) {
         const schedules = Array.from(new Set(controlledItems.map(it => it.drug_schedule).filter(Boolean))).join(", ");
         banner.style.display = "flex";
-        banner.innerHTML = `<span>⚠️ <strong>Mandatory Compliance (${schedules}):</strong> <strong>Doctor Name</strong> and <strong>10-digit Doctor Phone Number</strong> are required for billing.</span>`;
+        banner.innerHTML = nrxItems.length > 0
+          ? `<span>⚠️ <strong>Mandatory Compliance (${schedules}):</strong> <strong>Doctor Name</strong>, <strong>10-digit Doctor Phone Number</strong>, and <strong>12-digit Patient Aadhaar Card No.</strong> are required for billing.</span>`
+          : `<span>⚠️ <strong>Mandatory Compliance (${schedules}):</strong> <strong>Doctor Name</strong> and <strong>10-digit Doctor Phone Number</strong> are required for billing.</span>`;
       } else {
         banner.style.display = "none";
         banner.innerHTML = "";
@@ -1741,14 +1817,15 @@ MedHub.billing = {
       const hasNrx = nrxItems.length > 0;
       nrxRow.style.display = hasNrx ? "flex" : "none";
       if (hasNrx && nrxRegInput && !String(nrxRegInput.value || "").trim()) {
-        const saved = MedHub.api?.lookupSavedNrxRef?.(MedHub.state.customer?.name, MedHub.state.customer?.mobile);
+        const saved = MedHub.api?.lookupSavedNrxRef?.(MedHub.state.customer?.name, MedHub.state.customer?.mobile, MedHub.state.nrxRef);
         if (saved && saved.nrx_ref) {
           nrxRegInput.value = saved.nrx_ref;
           MedHub.state.nrxRef = saved.nrx_ref;
-          if (nrxSavedHint) nrxSavedHint.textContent = "Saved NRx record applied";
+          if (nrxSavedHint) nrxSavedHint.textContent = "Saved patient Aadhaar & NRx history loaded";
         }
       }
     }
+    this.renderReturningNrxHistory();
   },
 
   showNrxPeopleSummaryModal() {
@@ -1805,7 +1882,7 @@ MedHub.billing = {
                   <th>Date</th>
                   <th>Bill No</th>
                   <th>Patient</th>
-                  <th>NRx Rx / ID Ref</th>
+                  <th>Aadhaar Card No.</th>
                   <th>Doctor</th>
                   <th>NRx Medicines</th>
                   <th style="text-align:right;">Units</th>
@@ -2055,6 +2132,7 @@ MedHub.billing = {
     const cleanDocPhone = rawDocPhone.replace(/\D/g, "");
     const nrxItems = this.getNrxItems(MedHub.state.cart);
     const cleanNrxRef = String(MedHub.state.nrxRef || "").trim();
+    const cleanAadhaar = cleanNrxRef.replace(/\D/g, "");
 
     const controlledItems = this.getControlledDoctorRequiredItems(MedHub.state.cart);
     if (controlledItems.length > 0) {
@@ -2077,6 +2155,15 @@ MedHub.billing = {
       }
     }
 
+    if (nrxItems.length > 0 && !/^[0-9]{12}$/.test(cleanAadhaar)) {
+      if (domNrxRegNo) {
+        domNrxRegNo.classList?.add("marg-input-error");
+        domNrxRegNo.focus?.();
+      }
+      MedHub.toast("Valid 12-digit Patient Aadhaar Card Number is mandatory for NRx medicine billing!", "error");
+      return;
+    }
+
     const editingBill = MedHub.state.editingBill || null;
     const subtotal = this.calculateSubtotal();
     const discountAmt = this.calculateDiscountAmount();
@@ -2089,10 +2176,17 @@ MedHub.billing = {
     const resolvedCustomerName = String(MedHub.state.customer.name || "").trim() || "Walk-in Customer";
     const itemsSnapshot = MedHub.state.cart.map(it => ({ ...it }));
     const nrxUnits = nrxItems.reduce((sum, it) => sum + (Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0), 0);
+    const formattedAadhaar = cleanAadhaar ? cleanAadhaar.replace(/(\d{4})(\d{4})(\d{4})/, "$1 $2 $3") : cleanNrxRef;
     const nrxMeta = nrxItems.length > 0 ? {
       is_nrx: true,
-      nrx_ref: cleanNrxRef,
+      aadhaar_no: cleanAadhaar,
+      nrx_ref: formattedAadhaar,
       medicine_names: nrxItems.map(it => it.medicine_name || it.name || "NRx Medicine"),
+      medicines: nrxItems.map(it => ({
+        name: it.medicine_name || it.name || "NRx Medicine",
+        qty: Number(((Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0)).toFixed(2)),
+        pack_size: it.pack_size || "1x10"
+      })),
       units: Number(nrxUnits.toFixed(2))
     } : null;
     const billPayload = {
@@ -2372,7 +2466,7 @@ MedHub.billing = {
                   <div>
                     <p><strong>Patient Name :</strong> ${(bill.customer_name || "Walk-in Customer").toUpperCase()}</p>
                     <p><strong>Doctor Name :</strong> ${(bill.doctor_name || "Self").toUpperCase()}${bill.doctor_phone ? ` (Ph: ${bill.doctor_phone})` : ""}</p>
-                    ${bill.nrx_meta?.nrx_ref ? `<p><strong>NRx Rx / ID Ref :</strong> ${bill.nrx_meta.nrx_ref}</p>` : ""}
+                    ${(bill.nrx_meta?.aadhaar_no || bill.nrx_meta?.nrx_ref) ? `<p><strong>NRx Aadhaar No :</strong> ${bill.nrx_meta.nrx_ref || bill.nrx_meta.aadhaar_no}</p>` : ""}
                   </div>
                   <div class="classic-meta-right">
                     <p><strong>Invoice No :</strong> A01${String(bill.bill_no).padStart(4, "0")}</p>
@@ -2504,7 +2598,7 @@ MedHub.billing = {
                     <strong>Patient:</strong> ${bill.customer_name || "Walk-in Customer"} ${bill.customer_mobile ? `(${bill.customer_mobile})` : ""}
                   </div>
                   <div><strong>Doctor:</strong> ${bill.doctor_name || "Self / Registered Practitioner"}${bill.doctor_phone ? ` (${bill.doctor_phone})` : ""}</div>
-                  ${bill.nrx_meta?.nrx_ref ? `<div><strong>NRx Rx / ID Ref:</strong> ${bill.nrx_meta.nrx_ref}</div>` : ""}
+                  ${(bill.nrx_meta?.aadhaar_no || bill.nrx_meta?.nrx_ref) ? `<div><strong>NRx Aadhaar No:</strong> ${bill.nrx_meta.nrx_ref || bill.nrx_meta.aadhaar_no}</div>` : ""}
                   <div><strong>Payment Mode:</strong> ${bill.payment_mode || "CASH"} (<span class="badge-status ${isPaid ? 'status-paid' : 'status-low'}">${isPaid ? 'PAID' : 'DUE'}</span>)</div>
                 </div>
 

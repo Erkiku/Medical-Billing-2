@@ -3795,27 +3795,61 @@ MedHub.api = {
     return `medhub_nrx_records:${scope}`;
   },
 
+  formatAadhaarNumber(val) {
+    const d = String(val || "").replace(/\D/g, "").slice(0, 12);
+    if (!d) return "";
+    return d.replace(/(\d{4})(?=\d)/g, "$1 ").trim();
+  },
+
+  _extractCleanAadhaar(val) {
+    const d = String(val || "").replace(/\D/g, "");
+    return d.length === 12 ? d : "";
+  },
+
   getSavedNrxRecords() {
     const map = new Map();
+    const mergeHistory = (existingHist = [], incomingHist = []) => {
+      const merged = [...(Array.isArray(incomingHist) ? incomingHist : []), ...(Array.isArray(existingHist) ? existingHist : [])];
+      const seen = new Set();
+      const out = [];
+      for (const h of merged) {
+        if (!h) continue;
+        const mNames = Array.isArray(h.medicines)
+          ? h.medicines.map(m => `${String(m?.name || m || "").toLowerCase()}:${m?.qty || 0}`).join("|")
+          : "";
+        const k = `${String(h.billNo || "")}__${String(h.billDate || h.date || "").slice(0, 19)}__${mNames}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(h);
+      }
+      out.sort((a, b) => (new Date(b.billDate || b.date || 0).getTime() || 0) - (new Date(a.billDate || a.date || 0).getTime() || 0));
+      return out.slice(0, 25);
+    };
     const addRec = (rec) => {
       if (!rec) return;
+      const aadhaar = this._extractCleanAadhaar(rec.aadhaarNo || rec.aadhaar_no || rec.nrxRef || rec.nrx_ref);
       const mob = String(rec.patientMobile || rec.customer_mobile || "").replace(/\D/g, "").slice(-10);
       const name = String(rec.patientName || rec.customer_name || "").trim();
-      const key = mob || (name && name.toLowerCase() !== "walk-in customer" ? name.toLowerCase() : "");
+      const key = aadhaar || mob || (name && name.toLowerCase() !== "walk-in customer" ? name.toLowerCase() : "");
       if (!key) return;
       const prev = map.get(key);
       const ts = new Date(rec.updatedAt || rec.billDate || 0).getTime() || 0;
       const prevTs = prev ? (new Date(prev.updatedAt || prev.billDate || 0).getTime() || 0) : -1;
-      if (!prev || ts >= prevTs) {
-        map.set(key, {
-          patientName: name || prev?.patientName || "",
-          patientMobile: mob || prev?.patientMobile || "",
-          nrxRef: String(rec.nrxRef || rec.nrx_ref || prev?.nrxRef || "").trim(),
-          doctorName: String(rec.doctorName || rec.doctor_name || prev?.doctorName || "").trim(),
-          doctorPhone: String(rec.doctorPhone || rec.doctor_phone || prev?.doctorPhone || "").trim(),
-          updatedAt: rec.updatedAt || rec.billDate || prev?.updatedAt || ""
-        });
-      }
+      const nextHist = mergeHistory(prev?.history, rec.history);
+      const recAadhaarFmt = aadhaar ? this.formatAadhaarNumber(aadhaar) : String(rec.nrxRef || rec.nrx_ref || prev?.nrxRef || "").trim();
+      map.set(key, {
+        patientName: (ts >= prevTs ? (name || prev?.patientName) : (prev?.patientName || name)) || "",
+        patientMobile: (ts >= prevTs ? (mob || prev?.patientMobile) : (prev?.patientMobile || mob)) || "",
+        patientAddress: (ts >= prevTs ? (String(rec.patientAddress || rec.patient_address || "").trim() || prev?.patientAddress) : (prev?.patientAddress || "")) || "",
+        aadhaarNo: aadhaar || prev?.aadhaarNo || "",
+        aadhaar_no: aadhaar || prev?.aadhaarNo || "",
+        nrxRef: recAadhaarFmt,
+        nrx_ref: recAadhaarFmt,
+        doctorName: (ts >= prevTs ? (String(rec.doctorName || rec.doctor_name || "").trim() || prev?.doctorName) : (prev?.doctorName || "")) || "",
+        doctorPhone: (ts >= prevTs ? (String(rec.doctorPhone || rec.doctor_phone || "").trim() || prev?.doctorPhone) : (prev?.doctorPhone || "")) || "",
+        updatedAt: (ts >= prevTs ? (rec.updatedAt || rec.billDate || prev?.updatedAt) : prev?.updatedAt) || "",
+        history: nextHist
+      });
     };
 
     try {
@@ -3828,15 +3862,38 @@ MedHub.api = {
       const bills = this._getLocalBills();
       for (const b of bills) {
         if (!b || b.is_cancelled) continue;
-        const nrxItems = (b.items || []).filter(it => this.isNrxSchedule(it?.drug_schedule));
+        const bItems = Array.isArray(b.items) ? b.items : (Array.isArray(b.bill_items) ? b.bill_items : []);
+        const nrxItems = bItems.filter(it => this.isNrxSchedule(it?.drug_schedule));
         if (b.nrx_meta || nrxItems.length > 0) {
+          const aadhaarRaw = b.nrx_meta?.aadhaar_no || b.nrx_meta?.nrx_ref || "";
+          const medsList = nrxItems.length
+            ? nrxItems.map(it => ({
+                name: it.medicine_name || it.name || "NRx Medicine",
+                qty: Number(((Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0)).toFixed(2)),
+                pack_size: it.pack_size || "1x10"
+              }))
+            : (Array.isArray(b.nrx_meta?.medicines)
+                ? b.nrx_meta.medicines
+                : (Array.isArray(b.nrx_meta?.medicine_names) ? b.nrx_meta.medicine_names.map(n => ({ name: n, qty: b.nrx_meta?.units || 0 })) : []));
+          const totalUnits = medsList.reduce((s, m) => s + (Number(m.qty) || 0), 0) || Number(b.nrx_meta?.units || 0);
           addRec({
             patientName: b.customer_name,
             patientMobile: b.customer_mobile,
-            nrxRef: b.nrx_meta?.nrx_ref || "",
+            patientAddress: b.patient_address,
+            aadhaarNo: aadhaarRaw,
+            nrxRef: aadhaarRaw,
             doctorName: b.doctor_name,
             doctorPhone: b.doctor_phone,
-            billDate: b.bill_date || b.created_at || ""
+            billDate: b.bill_date || b.created_at || "",
+            history: [{
+              billNo: b.bill_no ?? "—",
+              billDate: b.bill_date || b.created_at || "",
+              aadhaarNo: this._extractCleanAadhaar(aadhaarRaw),
+              doctorName: String(b.doctor_name || "").trim() || "Self / Direct",
+              doctorPhone: String(b.doctor_phone || "").trim(),
+              medicines: medsList,
+              units: Number(totalUnits.toFixed(2))
+            }]
           });
         }
       }
@@ -3849,8 +3906,11 @@ MedHub.api = {
     if (!record) return null;
     const mob = String(record.customer_mobile || record.patient_mobile || record.patientMobile || "").replace(/\D/g, "").slice(-10);
     const name = String(record.customer_name || record.patient_name || record.patientName || "").trim();
-    const nrxRef = String(record.nrx_ref || record.nrxRef || "").trim();
-    if (!mob && (!name || name.toLowerCase() === "walk-in customer") && !nrxRef) return null;
+    const rawRef = String(record.aadhaar_no || record.aadhaarNo || record.nrx_ref || record.nrxRef || "").trim();
+    const cleanAadhaar = this._extractCleanAadhaar(rawRef);
+    const formattedRef = cleanAadhaar ? this.formatAadhaarNumber(cleanAadhaar) : rawRef;
+    const addr = String(record.patient_address || record.patientAddress || "").trim();
+    if (!cleanAadhaar && !mob && (!name || name.toLowerCase() === "walk-in customer") && !formattedRef) return null;
 
     let list = [];
     try {
@@ -3859,20 +3919,54 @@ MedHub.api = {
       if (Array.isArray(parsed)) list = parsed;
     } catch (e) {}
 
-    const key = mob || name.toLowerCase();
-    const next = {
-      patientName: name || "Walk-in Customer",
-      patientMobile: mob,
-      nrxRef,
-      nrx_ref: nrxRef,
-      doctorName: String(record.doctor_name || record.doctorName || "").trim(),
-      doctorPhone: String(record.doctor_phone || record.doctorPhone || "").trim(),
-      updatedAt: new Date().toISOString()
-    };
-    const filtered = list.filter(r => {
-      const rKey = String(r.patientMobile || "").replace(/\D/g, "").slice(-10) || String(r.patientName || "").trim().toLowerCase();
-      return rKey !== key;
+    const key = cleanAadhaar || mob || name.toLowerCase();
+    const existing = list.find(r => {
+      const rAad = this._extractCleanAadhaar(r.aadhaarNo || r.aadhaar_no || r.nrxRef || r.nrx_ref);
+      const rMob = String(r.patientMobile || r.patient_mobile || "").replace(/\D/g, "").slice(-10);
+      const rName = String(r.patientName || r.patient_name || "").trim().toLowerCase();
+      return (cleanAadhaar && rAad === cleanAadhaar) || (mob && rMob === mob) || (key && (rAad || rMob || rName) === key);
     });
+
+    const rawMeds = Array.isArray(record.medicines)
+      ? record.medicines
+      : (Array.isArray(record.items)
+          ? record.items.filter(it => this.isNrxSchedule(it?.drug_schedule)).map(it => ({
+              name: it.medicine_name || it.name || "NRx Medicine",
+              qty: Number(((Number(it.quantity) || 0) + Math.max(0, Number(it.free_qty) || 0)).toFixed(2)),
+              pack_size: it.pack_size || "1x10"
+            }))
+          : []);
+    const visitUnits = Number(record.units || rawMeds.reduce((s, m) => s + (Number(m.qty) || 0), 0)) || 0;
+    const prevHist = Array.isArray(existing?.history) ? [...existing.history] : [];
+    if (rawMeds.length > 0 || visitUnits > 0) {
+      const visit = {
+        billNo: record.bill_no || record.billNo || "—",
+        billDate: record.bill_date || record.billDate || new Date().toISOString(),
+        aadhaarNo: cleanAadhaar,
+        doctorName: String(record.doctor_name || record.doctorName || existing?.doctorName || "").trim(),
+        doctorPhone: String(record.doctor_phone || record.doctorPhone || existing?.doctorPhone || "").trim(),
+        medicines: rawMeds,
+        units: Number(visitUnits.toFixed(2))
+      };
+      const filteredHist = prevHist.filter(h => !(visit.billNo && visit.billNo !== "—" && String(h.billNo) === String(visit.billNo)));
+      prevHist.length = 0;
+      prevHist.push(visit, ...filteredHist);
+    }
+
+    const next = {
+      patientName: name || existing?.patientName || "Walk-in Customer",
+      patientMobile: mob || existing?.patientMobile || "",
+      patientAddress: addr || existing?.patientAddress || "",
+      aadhaarNo: cleanAadhaar || existing?.aadhaarNo || "",
+      aadhaar_no: cleanAadhaar || existing?.aadhaarNo || "",
+      nrxRef: formattedRef || existing?.nrxRef || "",
+      nrx_ref: formattedRef || existing?.nrxRef || "",
+      doctorName: String(record.doctor_name || record.doctorName || existing?.doctorName || "").trim(),
+      doctorPhone: String(record.doctor_phone || record.doctorPhone || existing?.doctorPhone || "").trim(),
+      updatedAt: new Date().toISOString(),
+      history: prevHist.slice(0, 25)
+    };
+    const filtered = list.filter(r => r !== existing);
     filtered.unshift(next);
     try {
       localStorage.setItem(this._getNrxRecordsStorageKey(), JSON.stringify(filtered.slice(0, 300)));
@@ -3880,18 +3974,44 @@ MedHub.api = {
     return next;
   },
 
-  lookupSavedNrxRef(patientName, patientMobile) {
+  lookupSavedNrxRef(patientName, patientMobile, aadhaarNo = "") {
+    const cleanAadhaar = this._extractCleanAadhaar(aadhaarNo);
     const mob = String(patientMobile || "").replace(/\D/g, "").slice(-10);
     const name = String(patientName || "").trim().toLowerCase();
-    if (!mob && (!name || name === "walk-in customer")) return null;
+    if (!cleanAadhaar && !mob && (!name || name === "walk-in customer")) return null;
     const list = this.getSavedNrxRecords();
-    const match = list.find(r =>
-      (mob && String(r.patientMobile || r.patient_mobile || "").replace(/\D/g, "").slice(-10) === mob) ||
-      (name && (r.patientName || r.patient_name) && String(r.patientName || r.patient_name).trim().toLowerCase() === name)
-    );
+    const match = list.find(r => {
+      const rAadhaar = this._extractCleanAadhaar(r.aadhaarNo || r.aadhaar_no || r.nrxRef || r.nrx_ref);
+      const rMob = String(r.patientMobile || r.patient_mobile || "").replace(/\D/g, "").slice(-10);
+      const rName = String(r.patientName || r.patient_name || "").trim().toLowerCase();
+      return (cleanAadhaar && rAadhaar === cleanAadhaar) ||
+        (mob && rMob === mob) ||
+        (name && name !== "walk-in customer" && rName === name);
+    });
     if (!match) return null;
-    const refVal = String(match.nrx_ref || match.nrxRef || "").trim();
-    return { ...match, nrxRef: refVal, nrx_ref: refVal };
+    const aadVal = this._extractCleanAadhaar(match.aadhaarNo || match.aadhaar_no || match.nrxRef || match.nrx_ref);
+    const refVal = aadVal ? this.formatAadhaarNumber(aadVal) : String(match.nrx_ref || match.nrxRef || "").trim();
+    return { ...match, aadhaarNo: aadVal, aadhaar_no: aadVal, nrxRef: refVal, nrx_ref: refVal };
+  },
+
+  getNrxCustomerHistory(patientName, patientMobile, aadhaarNo = "") {
+    const match = this.lookupSavedNrxRef(patientName, patientMobile, aadhaarNo);
+    if (!match) return { matched: false, visitCount: 0, totalUnits: 0, history: [] };
+    const hist = Array.isArray(match.history) ? match.history : [];
+    const totalUnits = hist.reduce((s, h) => s + (Number(h.units) || 0), 0);
+    return {
+      matched: true,
+      patientName: match.patientName || "",
+      patientMobile: match.patientMobile || "",
+      patientAddress: match.patientAddress || "",
+      aadhaarNo: match.aadhaarNo || "",
+      nrxRef: match.nrxRef || "",
+      doctorName: match.doctorName || "",
+      doctorPhone: match.doctorPhone || "",
+      visitCount: hist.length,
+      totalUnits: Number(totalUnits.toFixed(2)),
+      history: hist
+    };
   },
 
   getNrxDispenseStats(bills = null) {
@@ -3910,7 +4030,9 @@ MedHub.api = {
 
       const pName = String(b.customer_name || "").trim() || "Walk-in Customer";
       const pMob = String(b.customer_mobile || "").replace(/\D/g, "").slice(-10);
-      const personKey = pMob || `${pName.toLowerCase()}|${String(b.patient_address || "").trim().toLowerCase()}`;
+      const cleanAadhaar = this._extractCleanAadhaar(b.nrx_meta?.aadhaar_no || b.nrx_meta?.nrx_ref);
+      const displayRef = cleanAadhaar ? this.formatAadhaarNumber(cleanAadhaar) : (b.nrx_meta?.nrx_ref || "");
+      const personKey = cleanAadhaar || pMob || `${pName.toLowerCase()}|${String(b.patient_address || "").trim().toLowerCase()}`;
       uniquePeople.add(personKey);
       billIds.add(String(b.id || b.bill_no || billIds.size));
 
@@ -3927,7 +4049,8 @@ MedHub.api = {
           billDate: b.bill_date || b.created_at || "",
           patientName: pName,
           patientMobile: pMob,
-          nrxRef: b.nrx_meta?.nrx_ref || "",
+          aadhaarNo: cleanAadhaar,
+          nrxRef: displayRef,
           doctorName: String(b.doctor_name || "").trim() || "Self / Direct",
           doctorPhone: String(b.doctor_phone || "").trim(),
           medicineName: mName,
@@ -3949,7 +4072,8 @@ MedHub.api = {
         date: b.bill_date || b.created_at || "",
         patientName: pName,
         patientMobile: pMob,
-        nrxRef: b.nrx_meta?.nrx_ref || "",
+        aadhaarNo: cleanAadhaar,
+        nrxRef: displayRef,
         doctorName: String(b.doctor_name || "").trim() || "Self / Direct",
         doctorPhone: String(b.doctor_phone || "").trim(),
         medicines: medNames,
@@ -4632,9 +4756,15 @@ MedHub.api = {
       this.saveNrxPatientRecord({
         customer_name: billData.customer_name,
         customer_mobile: billData.customer_mobile,
+        patient_address: billData.patient_address,
+        aadhaar_no: billData.nrx_meta.aadhaar_no || billData.nrx_meta.nrx_ref || "",
         nrx_ref: billData.nrx_meta.nrx_ref || "",
         doctor_name: billData.doctor_name,
-        doctor_phone: billData.doctor_phone
+        doctor_phone: billData.doctor_phone,
+        bill_date: nowIso,
+        items: itemsList,
+        medicines: billData.nrx_meta.medicines || null,
+        units: billData.nrx_meta.units || 0
       });
     }
 
@@ -5125,9 +5255,16 @@ MedHub.api = {
       this.saveNrxPatientRecord({
         customer_name: billData.customer_name,
         customer_mobile: billData.customer_mobile,
+        patient_address: billData.patient_address,
+        aadhaar_no: billData.nrx_meta.aadhaar_no || billData.nrx_meta.nrx_ref || "",
         nrx_ref: billData.nrx_meta.nrx_ref || "",
         doctor_name: billData.doctor_name,
-        doctor_phone: billData.doctor_phone
+        doctor_phone: billData.doctor_phone,
+        bill_no: existingLocalForMetaPre?.bill_no || billData.bill_no,
+        bill_date: existingLocalForMetaPre?.bill_date || new Date().toISOString(),
+        items,
+        medicines: billData.nrx_meta.medicines || null,
+        units: billData.nrx_meta.units || 0
       });
     }
     const existingLocalForMetaPre = this._getLocalBills().find(b => String(b.id) === String(billIdOrNo) || String(b.bill_no) === String(billIdOrNo));

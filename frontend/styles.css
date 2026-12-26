@@ -6191,6 +6191,70 @@ input[type="number"] {
   background: #ede9fe;
 }
 
+.marg-nrx-returning-box {
+  background: #fdf4ff;
+  border: 1.5px solid #c084fc;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  color: #3b0764;
+}
+
+.marg-nrx-ret-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.marg-nrx-ret-count {
+  background: #7e22ce;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.marg-nrx-ret-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.marg-nrx-ret-item {
+  display: grid;
+  grid-template-columns: 90px 80px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 8px;
+  background: #ffffff;
+  border: 1px solid #e9d5ff;
+  border-radius: 6px;
+}
+
+.marg-nrx-ret-date {
+  font-weight: 700;
+  color: #581c87;
+}
+
+.marg-nrx-ret-bill {
+  font-weight: 700;
+  color: #6b21a8;
+}
+
+.marg-nrx-ret-meds {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.marg-nrx-ret-doc {
+  font-size: 11px;
+  color: #64748b;
+}
+
 .marg-add-btn {
   background: #2563eb;
   color: #ffffff;
