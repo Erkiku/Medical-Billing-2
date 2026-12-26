@@ -205,16 +205,22 @@ MedHub.billing = {
               </div>
               <div class="marg-party-field marg-pf-doc" style="position: relative;">
                 <label class="marg-pf-lbl" for="doc-name">Doctor <span class="req" id="doc-name-req" style="display:none;">*</span></label>
-                <input type="text" id="doc-name" class="marg-erp-input" autocomplete="off"
-                  placeholder="Enter or pick saved doctor"
-                  value="${escAttr(MedHub.state.doctor.name || "")}" />
+                <div class="marg-doc-input-wrap">
+                  <input type="text" id="doc-name" class="marg-erp-input" autocomplete="off"
+                    placeholder="Enter or pick saved doctor"
+                    value="${escAttr(MedHub.state.doctor.name || "")}" />
+                  <button type="button" id="btn-doc-dropdown-toggle" class="marg-doc-caret-btn" title="Switch between saved doctors">▾</button>
+                </div>
                 <div id="marg-doc-dropdown" class="marg-doc-dropdown" style="display:none;"></div>
               </div>
               <div class="marg-party-field marg-pf-doc-phone">
                 <label class="marg-pf-lbl" for="doc-mobile">Dr. Phone <span class="req" id="doc-mobile-req" style="display:none;">*</span></label>
-                <input type="tel" id="doc-mobile" class="marg-erp-input" autocomplete="off"
-                  placeholder="10-digit Dr. mobile" maxlength="10"
-                  value="${escAttr(MedHub.state.doctor.phone || "")}" />
+                <div class="marg-doc-phone-wrap">
+                  <input type="tel" id="doc-mobile" class="marg-erp-input" autocomplete="off"
+                    placeholder="10-digit Dr. mobile" maxlength="10"
+                    value="${escAttr(MedHub.state.doctor.phone || "")}" />
+                  <button type="button" id="btn-manage-doctors" class="marg-doc-add-btn" title="Add multiple doctors & phone numbers">+ Add Dr.</button>
+                </div>
               </div>
               <div class="marg-party-field marg-pf-meta">
                 <label class="marg-pf-lbl">Items</label>
@@ -546,6 +552,8 @@ MedHub.billing = {
     const docName = container.querySelector("#doc-name");
     const docMobile = container.querySelector("#doc-mobile");
     const docDropdown = container.querySelector("#marg-doc-dropdown");
+    const docDropToggleBtn = container.querySelector("#btn-doc-dropdown-toggle");
+    const docManageBtn = container.querySelector("#btn-manage-doctors");
     const nrxRegInput = container.querySelector("#nrx-reg-no");
     const nrxSavedHint = container.querySelector("#nrx-saved-hint");
     const nrxSummaryBtn = container.querySelector("#btn-nrx-people-summary");
@@ -594,26 +602,27 @@ MedHub.billing = {
       self.renderReturningNrxHistory(histInfo);
     };
 
-    const renderDocDropdown = (queryText = "") => {
+    const renderDocDropdown = (queryText = "", showAll = false) => {
       if (!docDropdown) return;
       const savedDocs = MedHub.api?.getSavedDoctors ? MedHub.api.getSavedDoctors() : [];
-      const q = String(queryText || "").trim().toLowerCase();
+      const q = showAll ? "" : String(queryText || "").trim().toLowerCase();
       const matches = savedDocs.filter(d =>
         !q ||
         String(d.name || "").toLowerCase().includes(q) ||
         String(d.phone || "").includes(q)
-      ).slice(0, 10);
-      if (!matches.length) {
-        docDropdown.style.display = "none";
-        docDropdown.innerHTML = "";
-        return;
-      }
-      docDropdown.innerHTML = matches.map((d, idx) => `
-        <div class="marg-doc-option" data-doc-idx="${idx}">
-          <span class="marg-doc-opt-name">${d.name}</span>
-          <span class="marg-doc-opt-phone">${d.phone || "No phone"}</span>
-        </div>
-      `).join("");
+      ).slice(0, 15);
+      const listHtml = matches.length
+        ? matches.map((d, idx) => `
+            <div class="marg-doc-option" data-doc-idx="${idx}">
+              <span class="marg-doc-opt-name">${d.name}</span>
+              <span class="marg-doc-opt-phone">${d.phone || "No phone"}</span>
+            </div>
+          `).join("")
+        : `<div class="marg-doc-empty">No saved doctors yet. Click below to add doctors.</div>`;
+      docDropdown.innerHTML = `${listHtml}
+        <button type="button" class="marg-doc-dd-add-row" id="btn-dd-open-manage-doctors">
+          + Add / Manage Multiple Doctors
+        </button>`;
       docDropdown.style.display = "block";
       docDropdown.querySelectorAll(".marg-doc-option").forEach(optEl => {
         const pickDoc = (ev) => {
@@ -633,6 +642,16 @@ MedHub.billing = {
         optEl.addEventListener("mousedown", pickDoc);
         optEl.addEventListener("click", pickDoc);
       });
+      const ddAddBtn = docDropdown.querySelector("#btn-dd-open-manage-doctors");
+      if (ddAddBtn) {
+        const openMgr = (ev) => {
+          ev.preventDefault?.();
+          docDropdown.style.display = "none";
+          self.showManageDoctorsModal();
+        };
+        ddAddBtn.addEventListener("mousedown", openMgr);
+        ddAddBtn.addEventListener("click", openMgr);
+      }
     };
 
     const syncCustName = (e) => {
@@ -675,9 +694,23 @@ MedHub.billing = {
       self.updateDoctorComplianceUI();
     };
 
-    docName?.addEventListener("focus", () => renderDocDropdown(docName.value));
+    docName?.addEventListener("focus", () => renderDocDropdown("", true));
     docName?.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && docDropdown) docDropdown.style.display = "none";
+    });
+    docDropToggleBtn?.addEventListener("click", (e) => {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      if (!docDropdown) return;
+      if (docDropdown.style.display === "block") {
+        docDropdown.style.display = "none";
+      } else {
+        renderDocDropdown("", true);
+      }
+    });
+    docManageBtn?.addEventListener("click", (e) => {
+      e.preventDefault?.();
+      self.showManageDoctorsModal();
     });
 
     if (nrxRegInput) {
@@ -1491,7 +1524,7 @@ MedHub.billing = {
     if (this._docClickHandler) document.removeEventListener?.("click", this._docClickHandler);
     this._docClickHandler = (e) => {
       if (self._bindToken !== bindToken) return;
-      if (docDropdown && docName && e.target !== docName && !docDropdown.contains?.(e.target)) {
+      if (docDropdown && docName && e.target !== docName && e.target !== docDropToggleBtn && !docDropdown.contains?.(e.target)) {
         docDropdown.style.display = "none";
       }
       if (prodDropdown && prodInput && e.target !== prodInput && !prodDropdown.contains?.(e.target)) {
@@ -1955,6 +1988,144 @@ MedHub.billing = {
     modalWrap.querySelector("#btn-close-nrx-summary")?.addEventListener("click", close);
     modalWrap.querySelector("#nrx-summary-overlay")?.addEventListener("click", (ev) => {
       if (ev.target && ev.target.id === "nrx-summary-overlay") close();
+    });
+  },
+
+  showManageDoctorsModal() {
+    const self = this;
+    let modalWrap = document.getElementById("invoice-modal-container");
+    if (!modalWrap) {
+      modalWrap = document.createElement("div");
+      modalWrap.id = "invoice-modal-container";
+      document.body.appendChild(modalWrap);
+    }
+    document.body.classList.add("modal-open");
+
+    const close = () => {
+      modalWrap.innerHTML = "";
+      document.body.classList.remove("modal-open");
+    };
+
+    const renderList = () => {
+      const docs = MedHub.api?.getSavedDoctors ? MedHub.api.getSavedDoctors() : [];
+      const tbody = modalWrap.querySelector("#mgr-doctors-tbody");
+      if (!tbody) return;
+      tbody.innerHTML = docs.length
+        ? docs.map((d, idx) => `
+            <tr>
+              <td>${idx + 1}</td>
+              <td><strong>${d.name}</strong></td>
+              <td>${d.phone || "—"}</td>
+              <td style="text-align:right;white-space:nowrap;">
+                <button type="button" class="btn-outline-sm btn-mgr-select-doc" data-idx="${idx}" style="margin-right:6px;">Select</button>
+                <button type="button" class="btn-action-delete btn-mgr-del-doc" data-name="${String(d.name || "").replace(/"/g, "&quot;")}" title="Remove">✕</button>
+              </td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">No saved doctors yet. Add doctors above.</td></tr>`;
+
+      tbody.querySelectorAll(".btn-mgr-select-doc").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const picked = docs[Number(btn.dataset.idx)];
+          if (!picked) return;
+          self._doctorEditedByUser = true;
+          MedHub.state.doctor.name = picked.name || "";
+          MedHub.state.doctor.phone = picked.phone || "";
+          const dnEl = document.getElementById("doc-name");
+          const dpEl = document.getElementById("doc-mobile");
+          if (dnEl) dnEl.value = picked.name || "";
+          if (dpEl) dpEl.value = picked.phone || "";
+          dnEl?.classList?.remove("marg-input-error");
+          dpEl?.classList?.remove("marg-input-error");
+          self.updateDoctorComplianceUI();
+          close();
+          MedHub.toast(`Selected ${picked.name}`, "success");
+        });
+      });
+
+      tbody.querySelectorAll(".btn-mgr-del-doc").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const nm = btn.dataset.name || "";
+          MedHub.api?.deleteDoctorProfile?.(nm);
+          renderList();
+        });
+      });
+    };
+
+    modalWrap.innerHTML = `
+      <div class="modal-overlay" id="mgr-doctors-overlay">
+        <div class="modal-content" style="max-width:640px;width:94vw;padding:20px;max-height:86vh;display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:17px;color:#0f172a;">Add &amp; Manage Multiple Doctors</h3>
+              <p style="margin:3px 0 0;font-size:12px;color:#64748b;">Save multiple doctors and phone numbers for instant 1-click selection during POS billing</p>
+            </div>
+            <button type="button" id="btn-close-mgr-doctors" class="btn btn-secondary btn-sm">Close</button>
+          </div>
+          <form id="mgr-add-doctor-form" style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:end;background:#f8fafc;padding:12px;border:1px solid #e2e8f0;border-radius:10px;">
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:4px;" for="mgr-doc-name">Doctor Name *</label>
+              <input type="text" id="mgr-doc-name" class="input-field" placeholder="e.g. Dr. R.K. Sharma" required />
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:4px;" for="mgr-doc-phone">Dr. Phone (10 digits) *</label>
+              <input type="tel" id="mgr-doc-phone" class="input-field" maxlength="10" placeholder="10-digit phone" required />
+            </div>
+            <button type="submit" id="btn-mgr-save-doc" class="btn-primary" style="height:38px;padding:0 14px;white-space:nowrap;">+ Add Doctor</button>
+          </form>
+          <div style="overflow:auto;flex:1;border:1px solid #e2e8f0;border-radius:10px;">
+            <table class="data-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th style="width:36px;">#</th>
+                  <th>Doctor Name</th>
+                  <th>Phone Number</th>
+                  <th style="text-align:right;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="mgr-doctors-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    renderList();
+    modalWrap.querySelector("#mgr-doc-name")?.focus();
+    modalWrap.querySelector("#btn-close-mgr-doctors")?.addEventListener("click", close);
+    modalWrap.querySelector("#mgr-doctors-overlay")?.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "mgr-doctors-overlay") close();
+    });
+    modalWrap.querySelector("#mgr-add-doctor-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const nameEl = modalWrap.querySelector("#mgr-doc-name");
+      const phoneEl = modalWrap.querySelector("#mgr-doc-phone");
+      const dName = String(nameEl?.value || "").trim();
+      const dPhone = String(phoneEl?.value || "").replace(/\D/g, "");
+      if (!dName || dName.length < 2) {
+        MedHub.toast("Enter a valid Doctor Name", "warning");
+        nameEl?.focus();
+        return;
+      }
+      if (!/^[0-9]{10}$/.test(dPhone)) {
+        MedHub.toast("Enter a valid 10-digit Doctor Phone Number", "warning");
+        phoneEl?.focus();
+        return;
+      }
+      MedHub.api?.saveDoctorProfile?.(dName, dPhone);
+      self._doctorEditedByUser = true;
+      MedHub.state.doctor.name = dName;
+      MedHub.state.doctor.phone = dPhone;
+      const dnEl = document.getElementById("doc-name");
+      const dpEl = document.getElementById("doc-mobile");
+      if (dnEl) dnEl.value = dName;
+      if (dpEl) dpEl.value = dPhone;
+      self.updateDoctorComplianceUI();
+      if (nameEl) nameEl.value = "";
+      if (phoneEl) phoneEl.value = "";
+      nameEl?.focus();
+      renderList();
+      MedHub.toast(`Saved & selected ${dName} (${dPhone})`, "success");
     });
   },
 

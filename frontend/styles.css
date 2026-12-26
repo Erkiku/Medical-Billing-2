@@ -6532,6 +6532,76 @@ input[type="number"] {
   font-size: 12.5px;
 }
 
+.marg-doc-input-wrap,
+.marg-doc-phone-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.marg-doc-caret-btn {
+  height: 28px;
+  width: 26px;
+  flex: 0 0 26px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1.5px solid #cbd5e1;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.marg-doc-caret-btn:hover {
+  background: #dbeafe;
+  border-color: #2563eb;
+}
+
+.marg-doc-add-btn {
+  height: 28px;
+  padding: 0 8px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1.5px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.marg-doc-add-btn:hover {
+  background: #1d4ed8;
+}
+
+.marg-doc-empty {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.marg-doc-dd-add-row {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: none;
+  border-top: 1px solid #bfdbfe;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.marg-doc-dd-add-row:hover {
+  background: #dbeafe;
+}
+
 .marg-doc-option:hover,
 .marg-doc-option.active {
   background: #eff6ff;

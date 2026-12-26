@@ -3853,11 +3853,19 @@ MedHub.api = {
 
   getSavedDoctors() {
     const byName = new Map();
-    const upsertDoc = (name, phone, updatedAt = "") => {
+    let hiddenSet = new Set();
+    try {
+      const delRaw = localStorage.getItem(`${this._getSavedDoctorsStorageKey()}:deleted`);
+      const delArr = delRaw ? JSON.parse(delRaw) : [];
+      if (Array.isArray(delArr)) hiddenSet = new Set(delArr.map(x => String(x || "").trim().toLowerCase()));
+    } catch (e) {}
+
+    const upsertDoc = (name, phone, updatedAt = "", allowFromStorage = false) => {
       const cleanName = String(name || "").trim();
       const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
       if (!cleanName || cleanName.toLowerCase() === "self / direct" || cleanName.toLowerCase() === "self") return;
       const key = cleanName.toLowerCase();
+      if (!allowFromStorage && hiddenSet.has(key)) return;
       const prev = byName.get(key);
       if (!prev) {
         byName.set(key, { name: cleanName, phone: cleanPhone, updatedAt: updatedAt || "" });
@@ -3876,7 +3884,7 @@ MedHub.api = {
       const raw = localStorage.getItem(this._getSavedDoctorsStorageKey());
       const parsed = raw ? JSON.parse(raw) : [];
       if (Array.isArray(parsed)) {
-        parsed.forEach(d => upsertDoc(d?.name, d?.phone, d?.updatedAt || ""));
+        parsed.forEach(d => upsertDoc(d?.name, d?.phone, d?.updatedAt || "", true));
       }
     } catch (e) {}
 
@@ -3885,7 +3893,7 @@ MedHub.api = {
       const bills = this._getLocalBills();
       for (const b of bills) {
         if (b?.doctor_name) {
-          upsertDoc(b.doctor_name, b.doctor_phone || "", b.bill_date || b.created_at || "");
+          upsertDoc(b.doctor_name, b.doctor_phone || "", b.bill_date || b.created_at || "", false);
         }
       }
     } catch (e) {}
@@ -3902,6 +3910,16 @@ MedHub.api = {
     const cleanName = String(name || "").trim();
     const cleanPhone = String(phone || "").replace(/\D/g, "").slice(-10);
     if (!cleanName || cleanName.length < 2) return null;
+    try {
+      const delKey = `${this._getSavedDoctorsStorageKey()}:deleted`;
+      const delRaw = localStorage.getItem(delKey);
+      const delArr = delRaw ? JSON.parse(delRaw) : [];
+      if (Array.isArray(delArr)) {
+        const filteredDel = delArr.filter(x => String(x || "").trim().toLowerCase() !== cleanName.toLowerCase());
+        localStorage.setItem(delKey, JSON.stringify(filteredDel));
+      }
+    } catch (e) {}
+
     const list = this.getSavedDoctors();
     const idx = list.findIndex(d => d.name.toLowerCase() === cleanName.toLowerCase());
     const entry = {
@@ -3915,6 +3933,27 @@ MedHub.api = {
       localStorage.setItem(this._getSavedDoctorsStorageKey(), JSON.stringify(list.slice(0, 200)));
     } catch (e) {}
     return entry;
+  },
+
+  deleteDoctorProfile(name) {
+    const cleanName = String(name || "").trim().toLowerCase();
+    if (!cleanName) return false;
+    try {
+      const raw = localStorage.getItem(this._getSavedDoctorsStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        const kept = parsed.filter(d => String(d?.name || "").trim().toLowerCase() !== cleanName);
+        localStorage.setItem(this._getSavedDoctorsStorageKey(), JSON.stringify(kept));
+      }
+      const delKey = `${this._getSavedDoctorsStorageKey()}:deleted`;
+      const delRaw = localStorage.getItem(delKey);
+      const delArr = Array.isArray(delRaw ? JSON.parse(delRaw) : null) ? JSON.parse(delRaw) : [];
+      if (!delArr.some(x => String(x || "").trim().toLowerCase() === cleanName)) {
+        delArr.push(cleanName);
+        localStorage.setItem(delKey, JSON.stringify(delArr.slice(-200)));
+      }
+    } catch (e) {}
+    return true;
   },
 
   _getNrxRecordsStorageKey() {
