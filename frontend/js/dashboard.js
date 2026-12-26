@@ -364,6 +364,9 @@ MedHub.dashboard = {
                 🔓 Lock
               </button>
             ` : "")}
+            <button type="button" class="btn-outline btn-dash-security-icon ${lockActive ? "is-active" : ""}" id="btn-dash-security" title="Security Lock Properties" aria-label="Security Lock Properties">
+              ${MedHub.icons.shield}
+            </button>
             <button type="button" class="btn-primary" id="btn-dash-pos">
               ${MedHub.icons.pos} Open POS Billing
             </button>
@@ -534,6 +537,13 @@ MedHub.dashboard = {
       MedHub.api.lockEditSession("dashboard");
       MedHub.toast("Summary & edit access locked.", "info");
       this.render(container);
+    });
+    container.querySelector("#btn-dash-security")?.addEventListener("click", () => {
+      if (MedHub.security && typeof MedHub.security.openModal === "function") {
+        MedHub.security.openModal({
+          onClose: () => this.render(container)
+        });
+      }
     });
     container.querySelector("#btn-dash-pos")?.addEventListener("click", () => {
       MedHub.router.navigate("billing");

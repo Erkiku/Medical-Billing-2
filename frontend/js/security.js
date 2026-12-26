@@ -5,6 +5,9 @@
 
 MedHub.security = {
   useForgotRecovery: false,
+  _modalOverlay: null,
+  _onModalClose: null,
+  _escHandler: null,
   presetQuestions: [
     "What is your birth city?",
     "What was the name of your first school?",
@@ -43,9 +46,14 @@ MedHub.security = {
             <h2 class="page-title">Security Lock</h2>
             <p class="page-subtitle">Hide edit and stock controls by default for ${storeName} until unlocked with your password.</p>
           </div>
-          <span class="security-status-badge ${isLocked ? "locked" : "unlocked"}">
-            ${isLocked ? (isEditUnlocked ? "🔓 Unlocked" : "🔒 Lock Active") : "🔓 Not Set"}
-          </span>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="security-status-badge ${isLocked ? "locked" : "unlocked"}">
+              ${isLocked ? (isEditUnlocked ? "🔓 Unlocked" : "🔒 Lock Active") : "🔓 Not Set"}
+            </span>
+            ${this._modalOverlay ? `
+              <button type="button" id="btn-close-sec-modal" class="security-modal-close-btn" title="Close Security Properties" aria-label="Close Security Properties">✕</button>
+            ` : ""}
+          </div>
         </div>
 
         <div class="security-hero-banner ${isLocked ? "is-locked" : "is-unlocked"}" style="justify-content: space-between; flex-wrap: wrap;">
@@ -205,8 +213,54 @@ MedHub.security = {
     this.bindEvents(container, isLocked, hasRecoveryQuestion, savedQuestion);
   },
 
+  async openModal(opts = {}) {
+    this.closeModal(true);
+    this.useForgotRecovery = false;
+    this._onModalClose = typeof opts.onClose === "function" ? opts.onClose : null;
+
+    const overlay = document.createElement("div");
+    overlay.id = "security-props-modal-overlay";
+    overlay.className = "security-props-modal-overlay";
+    overlay.innerHTML = `<div class="security-props-modal-box" id="security-props-modal-body"></div>`;
+    document.body.appendChild(overlay);
+    document.body.classList?.add("modal-open");
+    this._modalOverlay = overlay;
+
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) this.closeModal();
+    });
+
+    this._escHandler = (e) => {
+      if (e.key === "Escape" && !document.querySelector(".medhub-dialog-overlay")) {
+        this.closeModal();
+      }
+    };
+    window.addEventListener?.("keydown", this._escHandler);
+
+    const bodyEl = overlay.querySelector("#security-props-modal-body");
+    await this.render(bodyEl);
+  },
+
+  closeModal(silent = false) {
+    if (this._escHandler) {
+      window.removeEventListener?.("keydown", this._escHandler);
+      this._escHandler = null;
+    }
+    const overlay = this._modalOverlay || document.getElementById("security-props-modal-overlay");
+    if (overlay) overlay.remove();
+    this._modalOverlay = null;
+    document.body.classList?.remove("modal-open");
+    const cb = this._onModalClose;
+    this._onModalClose = null;
+    if (!silent && typeof cb === "function") cb();
+  },
+
   bindEvents(container, isLocked, hasRecoveryQuestion, savedQuestion) {
     const self = this;
+
+    container.querySelector("#btn-close-sec-modal")?.addEventListener("click", () => {
+      self.closeModal();
+    });
 
     container.querySelectorAll(".security-pwd-eye").forEach((btn) => {
       btn.addEventListener("click", () => {

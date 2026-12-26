@@ -17,7 +17,6 @@ MedHub.menuItems = [
   { id: "ledger", label: "Customers & Ledger", icon: "ledger" },
   { id: "suppliers", label: "Suppliers", icon: "suppliers" },
   { id: "reports", label: "Reports & GST", icon: "reports" },
-  { id: "security", label: "Security Lock", icon: "lock" },
   { id: "settings", label: "Store Settings", icon: "settings" }
 ];
 
