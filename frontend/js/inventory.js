@@ -661,6 +661,8 @@ MedHub.inventory = {
               </div>
             </div>
 
+            <div id="inv-clinical-info-section" style="margin-top: 18px;"></div>
+
             <div class="modal-dialog-footer" style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px;">
               ${canEdit ? `
                 <button type="button" class="btn-outline" id="btn-inv-detail-stock">+ Stock / Return</button>
@@ -676,6 +678,10 @@ MedHub.inventory = {
     const closeDetail = () => { modalWrap.innerHTML = ""; };
     document.getElementById("btn-close-inv-detail")?.addEventListener("click", closeDetail);
     document.getElementById("btn-inv-detail-done")?.addEventListener("click", closeDetail);
+    const clinicalHost = document.getElementById("inv-clinical-info-section");
+    if (clinicalHost && MedHub.drugInfo && typeof MedHub.drugInfo.mountIntoModal === "function") {
+      MedHub.drugInfo.mountIntoModal(med, clinicalHost);
+    }
     document.getElementById("inv-detail-overlay")?.addEventListener("click", (ev) => {
       if (ev.target && ev.target.id === "inv-detail-overlay") closeDetail();
     });

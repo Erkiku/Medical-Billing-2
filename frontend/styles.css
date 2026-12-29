@@ -7735,6 +7735,149 @@ input[type="number"] {
   box-shadow: inset 0 0 0 2px #dc2626 !important;
 }
 
+/* Pharmacist Clinical Drug Monograph Panel (Medicines & Stock Detail Modal) */
+.druginfo-panel {
+  border: 1.5px solid #cbd5e1;
+  background: #fdfbf7;
+  padding: 12px 14px;
+}
+
+.druginfo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.druginfo-heading {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #1e3a8a;
+}
+
+.druginfo-sub {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.druginfo-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.druginfo-query-input {
+  width: 210px;
+  padding: 5px 8px;
+  font-size: 12px;
+  background: #ffffff;
+  color: #000000;
+}
+
+.druginfo-body {
+  margin-top: 10px;
+}
+
+.druginfo-meta-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 11.5px;
+  color: #1e3a8a;
+  margin-bottom: 10px;
+}
+
+.druginfo-ext-link {
+  color: #1d4ed8;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.druginfo-ext-link:hover {
+  text-decoration: underline;
+}
+
+.druginfo-sections-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .druginfo-sections-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.druginfo-sec-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 8px 10px;
+}
+
+.druginfo-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1e3a8a;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.druginfo-sec-body {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #0f172a;
+}
+
+.druginfo-empty-state,
+.druginfo-error-box {
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: #ffffff;
+  border: 1px dashed #94a3b8;
+  color: #334155;
+}
+
+.druginfo-error-box {
+  background: #fef2f2;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+
+.druginfo-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  font-size: 12px;
+  color: #1e3a8a;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+}
+
+.druginfo-disclaimer {
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: #64748b;
+  font-style: italic;
+}
+
 
 
 
