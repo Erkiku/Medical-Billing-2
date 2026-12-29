@@ -181,13 +181,13 @@ MedHub.billing = {
             <div class="marg-party-row">
               <div class="marg-party-field marg-pf-name">
                 <label class="marg-pf-lbl" for="cust-name">Name / Patient <span class="req">*</span></label>
-                <input type="text" id="cust-name" class="marg-erp-input" autocomplete="off"
+                <input type="text" id="cust-name" class="marg-erp-input" name="patient_full_no_af" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   placeholder="Enter the patient name"
                   value="${escAttr(MedHub.state.customer.name || "")}" />
               </div>
               <div class="marg-party-field marg-pf-mobile">
                 <label class="marg-pf-lbl" for="cust-mobile">Mobile</label>
-                <input type="tel" id="cust-mobile" class="marg-erp-input" autocomplete="off"
+                <input type="tel" id="cust-mobile" class="marg-erp-input" name="patient_tel_no_af" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   placeholder="10-digit mobile" maxlength="10"
                   value="${escAttr(MedHub.state.customer.mobile || "")}" />
               </div>
@@ -199,14 +199,14 @@ MedHub.billing = {
             <div class="marg-party-row">
               <div class="marg-party-field marg-pf-addr">
                 <label class="marg-pf-lbl" for="cust-address">Address</label>
-                <input type="text" id="cust-address" class="marg-erp-input" autocomplete="off"
+                <input type="text" id="cust-address" class="marg-erp-input" name="patient_addr_no_af" autocomplete="new-password" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   placeholder="Address / Town / Village"
                   value="${escAttr(MedHub.state.customer.address || "")}" />
               </div>
               <div class="marg-party-field marg-pf-doc" style="position: relative;">
                 <label class="marg-pf-lbl" for="doc-name">Doctor <span class="req" id="doc-name-req" style="display:none;">*</span></label>
                 <div class="marg-doc-input-wrap">
-                  <input type="text" id="doc-name" class="marg-erp-input" autocomplete="off"
+                  <input type="text" id="doc-name" class="marg-erp-input" name="doctor_ref_no_af" autocomplete="new-password" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                     placeholder="Enter or pick saved doctor"
                     value="${escAttr(MedHub.state.doctor.name || "")}" />
                   <button type="button" id="btn-doc-dropdown-toggle" class="marg-doc-caret-btn" title="Switch between saved doctors">▾</button>
@@ -216,7 +216,7 @@ MedHub.billing = {
               <div class="marg-party-field marg-pf-doc-phone">
                 <label class="marg-pf-lbl" for="doc-mobile">Dr. Phone <span class="req" id="doc-mobile-req" style="display:none;">*</span></label>
                 <div class="marg-doc-phone-wrap">
-                  <input type="tel" id="doc-mobile" class="marg-erp-input" autocomplete="off"
+                  <input type="tel" id="doc-mobile" class="marg-erp-input" name="doctor_tel_no_af" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                     placeholder="10-digit Dr. mobile" maxlength="10"
                     value="${escAttr(MedHub.state.doctor.phone || "")}" />
                   <button type="button" id="btn-manage-doctors" class="marg-doc-add-btn" title="Add multiple doctors & phone numbers">+ Add Dr.</button>
@@ -231,7 +231,7 @@ MedHub.billing = {
             <div id="nrx-compliance-row" class="marg-nrx-compliance-row" style="display:${showNrxRow ? "flex" : "none"};">
               <div class="marg-nrx-input-group">
                 <label class="marg-pf-lbl" for="nrx-reg-no">Patient Aadhaar Card No. <span class="req">*</span></label>
-                <input type="tel" id="nrx-reg-no" class="marg-erp-input" autocomplete="off"
+                <input type="tel" id="nrx-reg-no" class="marg-erp-input" name="nrx_id_no_af" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                   maxlength="14"
                   placeholder="Enter 12-digit Aadhaar Card No. (Mandatory for NRx)"
                   value="${escAttr(MedHub.api?.formatAadhaarNumber ? (MedHub.api.formatAadhaarNumber(MedHub.state.nrxRef) || MedHub.state.nrxRef || "") : (MedHub.state.nrxRef || ""))}" />
@@ -270,27 +270,27 @@ MedHub.billing = {
                 <tr class="marg-active-entry-row" id="marg-sale-entry-container">
                   <td class="marg-sn-cell">↵</td>
                   <td class="marg-cell-td" style="position: relative;">
-                    <input type="text" id="marg-prod-name" class="marg-grid-input" placeholder="Type medicine / brand..." autocomplete="off" />
+                    <input type="text" id="marg-prod-name" name="med_item_no_af" class="marg-grid-input" placeholder="Type medicine / brand..." autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
                     <div id="marg-prod-dropdown" class="medicine-dropdown-results" style="display: none;"></div>
                   </td>
                   <td class="marg-cell-td">
-                    <input type="text" id="marg-prod-pack" class="marg-grid-input text-center" placeholder="1x10" />
+                    <input type="text" id="marg-prod-pack" name="med_pack_no_af" class="marg-grid-input text-center" placeholder="1x10" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
                   </td>
                   <td class="marg-cell-td">
-                    <input type="text" id="marg-prod-batch" class="marg-grid-input text-center" placeholder="Batch" />
+                    <input type="text" id="marg-prod-batch" name="med_batch_no_af" class="marg-grid-input text-center" placeholder="Batch" autocomplete="new-password" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
                   </td>
                   <td class="marg-cell-td">
-                    <input type="text" id="marg-prod-exp" class="marg-grid-input text-center" placeholder="MM/YY" maxlength="7" />
+                    <input type="text" id="marg-prod-exp" name="med_shelf_life_no_af" class="marg-grid-input text-center" placeholder="MM-YY" maxlength="7" aria-label="Medicine expiry month and year" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
                   </td>
                   <td class="marg-cell-td">
-                    <input type="number" id="marg-prod-strip" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Full Strips / Packs" />
+                    <input type="number" id="marg-prod-strip" name="med_strip_no_af" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Full Strips / Packs" autocomplete="off" data-lpignore="true" data-form-type="other" />
                   </td>
                   <td class="marg-cell-td" style="position: relative;">
-                    <input type="number" id="marg-prod-tab" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Loose Tablets / Units (auto-converts to Strip when >= Pack size)" />
+                    <input type="number" id="marg-prod-tab" name="med_tab_no_af" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Loose Tablets / Units (auto-converts to Strip when >= Pack size)" autocomplete="off" data-lpignore="true" data-form-type="other" />
                     <div id="marg-qty-smart-hint" style="font-size:8.5px;color:#1d4ed8;text-align:right;white-space:nowrap;line-height:1;margin-top:1px;"></div>
                   </td>
                   <td class="marg-cell-td">
-                    <input type="number" step="0.01" id="marg-prod-rate" class="marg-grid-input text-right" placeholder="0.00" />
+                    <input type="number" step="0.01" id="marg-prod-rate" name="med_mrp_no_af" class="marg-grid-input text-right" placeholder="0.00" autocomplete="off" data-lpignore="true" data-form-type="other" />
                   </td>
                   <td class="marg-cell-td">
                     <input type="text" id="marg-prod-amount" class="marg-grid-input marg-readonly text-right" readonly placeholder="0.00" tabindex="-1" />

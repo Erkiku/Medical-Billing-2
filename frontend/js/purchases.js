@@ -708,7 +708,7 @@ MedHub.purchases = {
             </div>
           </div>
 
-          <form id="purchase-form" class="purchase-modal-body pur-marg-body">
+          <form id="purchase-form" class="purchase-modal-body pur-marg-body" autocomplete="off" data-form-type="other">
             <!-- 1. MARG 2-ROW PARTY & ENTRY HEADER -->
             <div class="pur-marg-party-header">
               <div class="pur-marg-party-row">
