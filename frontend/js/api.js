@@ -3317,6 +3317,7 @@ MedHub.api = {
         if (medData.salt_composition) payload.salt_composition = medData.salt_composition;
         if (medData.drug_schedule) payload.drug_schedule = medData.drug_schedule;
         if (medData.pack_size) payload.pack_size = medData.pack_size;
+        if (medData.hsn_code) payload.hsn_code = medData.hsn_code;
         if (medData.barcode) payload.barcode = medData.barcode;
         if (medData.purchase_price) payload.purchase_price = Number(medData.purchase_price);
         if (medData.selling_rate) payload.selling_rate = Number(medData.selling_rate);
@@ -3448,17 +3449,28 @@ MedHub.api = {
         if (medData.salt_composition !== undefined) payload.salt_composition = medData.salt_composition;
         if (medData.drug_schedule !== undefined) payload.drug_schedule = medData.drug_schedule;
         if (medData.pack_size !== undefined) payload.pack_size = medData.pack_size;
+        if (medData.hsn_code !== undefined) payload.hsn_code = medData.hsn_code;
         if (medData.barcode !== undefined) payload.barcode = medData.barcode;
         if (medData.purchase_price !== undefined) payload.purchase_price = Number(medData.purchase_price);
         if (medData.selling_rate !== undefined) payload.selling_rate = Number(medData.selling_rate);
         if (medData.rack_location !== undefined) payload.rack_location = medData.rack_location;
 
-        const { data, error } = await MedHub.supabaseClient
+        let { data, error } = await MedHub.supabaseClient
           .from("medicines")
           .update(payload)
           .eq("id", id)
           .select()
           .maybeSingle();
+        if (error && this._isSchemaError(error) && payload.hsn_code !== undefined) {
+          const fallbackPayload = { ...payload };
+          delete fallbackPayload.hsn_code;
+          ({ data, error } = await MedHub.supabaseClient
+            .from("medicines")
+            .update(fallbackPayload)
+            .eq("id", id)
+            .select()
+            .maybeSingle());
+        }
         if (!error && data) {
           updatedMed = data;
         }

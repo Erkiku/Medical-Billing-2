@@ -1087,7 +1087,11 @@ MedHub.inventory = {
                 <div id="m-pack-units-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">1 Pack = 10 Tablets/Units</div>
               </div>
 
-              <!-- Barcode -->
+              <!-- Barcode & HSN Number -->
+              <div class="form-group">
+                <label class="form-label">HSN Number</label>
+                <input type="text" id="m-hsn" class="input-field" placeholder="e.g. 3004" />
+              </div>
               <div class="form-group">
                 <label class="form-label">Barcode</label>
                 <input type="text" id="m-barcode" class="input-field" placeholder="Scan or enter code" />
@@ -1299,6 +1303,7 @@ MedHub.inventory = {
       const stripVal = document.getElementById("m-pack-strip")?.value.trim() || "1";
       const unitVal = document.getElementById("m-pack-unit")?.value.trim() || "10";
       const pack_size = `${stripVal} × ${unitVal}`;
+      const hsn_code = document.getElementById("m-hsn")?.value.trim() || "";
       const barcode = document.getElementById("m-barcode").value.trim();
       const purchase_price = document.getElementById("m-purchase-price")?.value;
       const mrpInput = document.getElementById("m-mrp");
@@ -1336,6 +1341,7 @@ MedHub.inventory = {
         category: category || "Tablet",
         drug_schedule,
         pack_size: pack_size || "1x10",
+        hsn_code,
         barcode,
         purchase_price: purPriceNum,
         mrp: mrp,
@@ -1654,6 +1660,11 @@ MedHub.inventory = {
               </div>
 
               <div class="form-group">
+                <label class="form-label">HSN Number</label>
+                <input type="text" id="edit-m-hsn" class="input-field" value="${med.hsn_code || ''}" placeholder="e.g. 3004" />
+              </div>
+
+              <div class="form-group">
                 <label class="form-label">Barcode</label>
                 <input type="text" id="edit-m-barcode" class="input-field" value="${med.barcode || ''}" />
               </div>
@@ -1836,6 +1847,7 @@ MedHub.inventory = {
       const stripV = document.getElementById("edit-m-pack-strip").value.trim() || "1";
       const unitV = document.getElementById("edit-m-pack-unit").value.trim() || "10";
       const pack_size = `${stripV} × ${unitV}`;
+      const hsn_code = document.getElementById("edit-m-hsn")?.value.trim() || "";
       const barcode = document.getElementById("edit-m-barcode").value.trim();
       const purchase_price = parseFloat(document.getElementById("edit-m-purchase-price").value) || 0;
       const mrp = parseFloat(document.getElementById("edit-m-mrp")?.value) || Number(med.mrp) || Number(med.selling_rate) || purchase_price;
@@ -1871,6 +1883,7 @@ MedHub.inventory = {
           category,
           drug_schedule,
           pack_size,
+          hsn_code,
           barcode,
           purchase_price,
           mrp,

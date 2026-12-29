@@ -268,10 +268,10 @@ MedHub.purchases = {
           <td><strong>${MedHub.rupee(total)}</strong></td>
           ${canEdit ? `<td><span style="color:#1d4ed8;font-weight:700;">${MedHub.rupee(paid)}</span></td>` : ""}
           <td>
-            ${dues > 0 
-              ? `<span style="color:#dc2626;font-weight:800;background:#fee2e2;padding:2px 8px;border-radius:4px;">${MedHub.rupee(dues)}</span>`
-              : `<span style="color:#16a34a;font-weight:700;">₹0.00</span>`
-            }
+            ${dues > 0
+          ? `<span style="color:#dc2626;font-weight:800;background:#fee2e2;padding:2px 8px;border-radius:4px;">${MedHub.rupee(dues)}</span>`
+          : `<span style="color:#16a34a;font-weight:700;">₹0.00</span>`
+        }
           </td>
           <td><span class="badge-status ${statusClass}">${displayStatus}</span></td>
           <td class="cell-nowrap table-actions-cell">
@@ -774,12 +774,10 @@ MedHub.purchases = {
                   <thead>
                     <tr>
                       <th style="width: 28px; text-align: center;">#</th>
-                      <th style="min-width: 170px; text-align: left;">PRODUCT</th>
-                      <th style="width: 78px;">PACK</th>
-                      <th style="width: 82px;">BATCH</th>
-                      <th style="width: 92px;">EXPIRY</th>
-                      <th style="width: 56px;">HSN</th>
-                      <th style="width: 64px;">M.R.P.</th>
+                      <th style="min-width: 190px; text-align: left;">PRODUCT</th>
+                      <th style="width: 90px;">BATCH</th>
+                      <th style="width: 96px;">EXPIRY</th>
+                      <th style="width: 68px;">M.R.P.</th>
                       <th style="width: 56px;">QTY</th>
                       <th style="width: 60px;">FREE</th>
                       <th style="width: 58px;" title="Sell Return Quantity deducted from bill & inward stock">RET</th>
@@ -939,49 +937,21 @@ MedHub.purchases = {
             />
             <button type="button" class="pur-med-caret-btn" tabindex="-1" title="Show medicines list">▼</button>
           </div>
-        </td>
-        <td>
-          <div class="pur-pack-duo-wrap">
-            <input 
-              type="text" 
-              class="pur-item-pack-a" 
-              placeholder="1" 
-              value="${escAttr(packA)}" 
-              title="Strips / Outer Pack"
-            />
-            <span class="pur-pack-x">×</span>
-            <input 
-              type="text" 
-              class="pur-item-pack-b" 
-              placeholder="10" 
-              value="${escAttr(packB)}" 
-              title="Units / Size (e.g. 10, 4TAB, 30ML)"
-            />
-          </div>
-          <div class="pur-pack-units-hint" style="font-size: 10px; color: #1d4ed8; font-weight: 700; text-align: center; margin-top: 2px;">
-            1 pk = ${MedHub.parsePackSize ? MedHub.parsePackSize(`${packA}x${packB}`).unitsPerPack : (Number(packA) * Number(packB) || 10)} tabs
-          </div>
+          <input type="hidden" class="pur-item-pack-a" value="${escAttr(packA)}" />
+          <input type="hidden" class="pur-item-pack-b" value="${escAttr(packB)}" />
+          <input type="hidden" class="pur-item-hsn" value="${escAttr(initHsn)}" />
         </td>
         <td>
           <input 
             type="text" 
             class="pur-item-batch" 
-            placeholder="e.g. BT-01" 
-            value="${escAttr(prefill?.batch_no || randomBatch)}" 
+            placeholder="Batch" 
+            value="${escAttr(prefill?.batch_no || "")}" 
             required 
           />
         </td>
         <td>
           ${MedHub.renderMonthYearPicker("", monthVal, { compact: true, required: true, mmClass: "pur-item-exp-mm", yyClass: "pur-item-exp-yy" })}
-        </td>
-        <td>
-          <input 
-            type="text" 
-            class="pur-item-hsn" 
-            placeholder="3004" 
-            value="${escAttr(initHsn)}" 
-            style="text-align: center; font-weight: 600;"
-          />
         </td>
         <td>
           <input 
@@ -1112,6 +1082,19 @@ MedHub.purchases = {
       const applyMatchedMedicine = (matched, forceOverwrite = false) => {
         if (!matched) return;
         nameInput.value = matched.name;
+        if (batchInput && (forceOverwrite || !batchInput.value.trim())) {
+          const directBatch = matched.batch_no || matched.batches?.[0]?.batch_no || "";
+          batchInput.value = directBatch || randomBatch;
+          if (!directBatch && matched.id && MedHub.api?.getBatches) {
+            Promise.resolve(MedHub.api.getBatches(matched.id)).then((batches) => {
+              const latest = (batches || []).find(b => b && b.batch_no);
+              if (latest && latest.batch_no && batchInput && batchInput.value === randomBatch) {
+                batchInput.value = latest.batch_no;
+                updateInspectorForRow(tr);
+              }
+            }).catch(() => {});
+          }
+        }
         if (forceOverwrite || !mrpInput.value || Number(mrpInput.value) === 0) mrpInput.value = matched.mrp || matched.selling_rate || "";
         if (forceOverwrite || !rateInput.value || Number(rateInput.value) === 0) rateInput.value = matched.purchase_price || "";
         if (hsnInput && (forceOverwrite || !hsnInput.value) && matched.hsn_code) hsnInput.value = matched.hsn_code;
@@ -1182,15 +1165,15 @@ MedHub.purchases = {
         const filtered = !q
           ? [...medicines].sort((a, b) => (a.name || "").localeCompare(b.name || ""))
           : medicines.filter(m => {
-              const hay = `${m.name || ""} ${m.company || ""} ${m.salt_composition || ""}`.toLowerCase();
-              return hay.includes(q);
-            }).sort((a, b) => {
-              const as = (a.name || "").toLowerCase().startsWith(q);
-              const bs = (b.name || "").toLowerCase().startsWith(q);
-              if (as && !bs) return -1;
-              if (!as && bs) return 1;
-              return (a.name || "").localeCompare(b.name || "");
-            });
+            const hay = `${m.name || ""} ${m.company || ""} ${m.salt_composition || ""}`.toLowerCase();
+            return hay.includes(q);
+          }).sort((a, b) => {
+            const as = (a.name || "").toLowerCase().startsWith(q);
+            const bs = (b.name || "").toLowerCase().startsWith(q);
+            if (as && !bs) return -1;
+            if (!as && bs) return 1;
+            return (a.name || "").localeCompare(b.name || "");
+          });
 
         ddMatches = filtered.slice(0, 60);
         if (!ddMatches.length) {
@@ -1570,6 +1553,7 @@ MedHub.purchases = {
             }
             if (targetRow) {
               const nameInp = targetRow.querySelector(".pur-item-name");
+              const batchInp = targetRow.querySelector(".pur-item-batch");
               const hsnInp = targetRow.querySelector(".pur-item-hsn");
               const mrpInp = targetRow.querySelector(".pur-item-mrp");
               const rateInp = targetRow.querySelector(".pur-item-rate");
@@ -1579,6 +1563,9 @@ MedHub.purchases = {
               const packB = targetRow.querySelector(".pur-item-pack-b");
 
               if (nameInp) nameInp.value = savedMed.name;
+              if (batchInp && !batchInp.value.trim()) {
+                batchInp.value = savedMed.batch_no || ("BT-" + Date.now().toString().slice(-4));
+              }
               targetRow.scrollIntoView?.({ block: "center", behavior: "smooth" });
               if (hsnInp && savedMed.hsn_code) hsnInp.value = savedMed.hsn_code;
               if (mrpInp && savedMed.mrp) mrpInp.value = savedMed.mrp;
@@ -1915,25 +1902,25 @@ MedHub.purchases = {
                 </thead>
                 <tbody>
                   ${items.length ? items.map((it, idx) => {
-                    const gstVal = it.gst_percent !== undefined ? Number(it.gst_percent) : 12;
-                    const sgstShow = it.sgst_percent !== undefined ? Number(it.sgst_percent) : (gstVal / 2);
-                    const cgstShow = it.cgst_percent !== undefined ? Number(it.cgst_percent) : (gstVal / 2);
-                    const freeShow = it.free_scheme ? it.free_scheme : (Number(it.free_qty) > 0 ? String(it.free_qty) : "—");
-                    const retQtyVal = Math.max(0, Number(it.sell_return_qty) || 0);
-                    const retShow = retQtyVal > 0 ? `-${retQtyVal}` : "—";
-                    const calcFallback = this.calculatePurchaseItem({
-                      qty: it.quantity,
-                      free: it.free_scheme || it.free_qty,
-                      sellReturn: retQtyVal,
-                      rate: it.purchase_rate,
-                      discPct: it.discount_percent,
-                      gstPct: gstVal,
-                      sgstPct: it.sgst_percent,
-                      cgstPct: it.cgst_percent
-                    });
-                    const grossShow = it.gross_amount !== undefined ? Number(it.gross_amount) : calcFallback.gross;
-                    const nRateShow = it.net_rate !== undefined ? Number(it.net_rate) : calcFallback.netRate;
-                    return `
+      const gstVal = it.gst_percent !== undefined ? Number(it.gst_percent) : 12;
+      const sgstShow = it.sgst_percent !== undefined ? Number(it.sgst_percent) : (gstVal / 2);
+      const cgstShow = it.cgst_percent !== undefined ? Number(it.cgst_percent) : (gstVal / 2);
+      const freeShow = it.free_scheme ? it.free_scheme : (Number(it.free_qty) > 0 ? String(it.free_qty) : "—");
+      const retQtyVal = Math.max(0, Number(it.sell_return_qty) || 0);
+      const retShow = retQtyVal > 0 ? `-${retQtyVal}` : "—";
+      const calcFallback = this.calculatePurchaseItem({
+        qty: it.quantity,
+        free: it.free_scheme || it.free_qty,
+        sellReturn: retQtyVal,
+        rate: it.purchase_rate,
+        discPct: it.discount_percent,
+        gstPct: gstVal,
+        sgstPct: it.sgst_percent,
+        cgstPct: it.cgst_percent
+      });
+      const grossShow = it.gross_amount !== undefined ? Number(it.gross_amount) : calcFallback.gross;
+      const nRateShow = it.net_rate !== undefined ? Number(it.net_rate) : calcFallback.netRate;
+      return `
                       <tr>
                         <td style="color: #64748b; font-weight: 600;">${idx + 1}</td>
                         <td><strong>${it.medicine_name || it.name}</strong></td>
@@ -1956,7 +1943,7 @@ MedHub.purchases = {
                         <td style="text-align: right; font-weight: 700; color: #1d4ed8;">${nRateShow.toFixed(2)}</td>
                       </tr>
                     `;
-                  }).join("") : `
+    }).join("") : `
                     <tr>
                       <td colspan="16" style="text-align: center; color: #64748b; padding: 18px;">
                         Specific medicine items were not logged for this invoice. Total Invoice Amount: ₹${Number(purchase.total_amount).toFixed(2)}
