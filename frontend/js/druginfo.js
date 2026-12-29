@@ -74,25 +74,27 @@ MedHub.drugInfo = {
       out.push(cleaned);
     };
 
+    const splitAndPush = (rawStr) => {
+      const raw = String(rawStr || "").trim();
+      if (!raw) return;
+      push(raw);
+      raw.split(/[+/,&]|\s+\b(?:and|with|plus)\b\s+/i).forEach(part => {
+        push(part);
+        const firstWord = this._normalizeToken(part).split(" ")[0];
+        if (firstWord && firstWord.length >= 4) push(firstWord);
+      });
+    };
+
     if (overrideQuery && String(overrideQuery).trim()) {
-      const q = String(overrideQuery).trim();
-      push(q);
-      q.split(/[+/,&]/).forEach(part => push(part));
-      return out.slice(0, 4);
+      splitAndPush(overrideQuery);
+      return out.slice(0, 6);
     }
 
     const sources = [med?.salt_composition, med?.generic_name, med?.name].filter(Boolean);
     for (const src of sources) {
-      const raw = String(src).trim();
-      if (raw.includes("+") || raw.includes("/") || raw.includes("&")) {
-        raw.split(/[+/,&]/).forEach(part => push(part));
-      } else {
-        push(raw);
-      }
-      const firstWord = this._normalizeToken(raw).split(" ")[0];
-      if (firstWord && firstWord.length >= 4) push(firstWord);
+      splitAndPush(src);
     }
-    return out.slice(0, 5);
+    return out.slice(0, 6);
   },
 
   _cacheKey(term) {
@@ -211,7 +213,7 @@ MedHub.drugInfo = {
         `https://api.fda.gov/drug/label.json?search=openfda.brand_name:${qEnc}&limit=1`
       ];
       for (const url of urls) {
-        const json = await this._fetchJsonWithTimeout(url, 8000);
+        const json = await this._fetchJsonWithTimeout(url, 6000);
         const label = json && Array.isArray(json.results) ? json.results[0] : null;
         if (label) {
           const parsed = this.parseOpenFdaLabel(label, term);
@@ -221,31 +223,65 @@ MedHub.drugInfo = {
       }
     }
 
-    // 2. Fallback: Wikipedia REST Summary API (great for Indian-specific salts)
+    // 1b. Loose openFDA active_ingredient / general text search (handles supplements & multi-word salts)
+    for (const term of candidates) {
+      if (term.split(" ").length > 2) continue;
+      const looseUrl = `https://api.fda.gov/drug/label.json?search=active_ingredient:${encodeURIComponent(term)}&limit=1`;
+      const json = await this._fetchJsonWithTimeout(looseUrl, 6000);
+      const label = json && Array.isArray(json.results) ? json.results[0] : null;
+      if (label) {
+        const parsed = this.parseOpenFdaLabel(label, term);
+        this.saveCache(primaryKey, parsed);
+        return parsed;
+      }
+    }
+
+    const buildWikiResult = (wiki, matchedTerm) => ({
+      source: "Wikipedia Summary",
+      matchedTerm,
+      title: String(wiki.title || matchedTerm).toUpperCase(),
+      sourceUrl: wiki.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(wiki.title || matchedTerm)}`,
+      sections: {
+        introduction: this._cleanText(wiki.extract, 900),
+        adult_doses: "Detailed adult dose not available in summary — verify via DailyMed or official package insert.",
+        pediatrics_doses: "Detailed pediatric dose not available in summary — verify weight/age-based dosing before dispensing.",
+        dose_adjustment: "Verify renal and hepatic dose adjustments via official prescribing information.",
+        pregnancy_lactation: "Verify pregnancy & lactation safety category before dispensing.",
+        mode_of_action: "Refer to full pharmacology reference link below for mechanism details.",
+        adverse_drug_reactions: "Refer to official package insert for complete adverse drug reaction profile.",
+        contraindications_warnings: "Check allergies, drug interactions, and warnings before dispensing.",
+        general_considerations: "Confirm dose, frequency, duration, and patient history before dispensing.",
+        monitoring_parameters: "Monitor efficacy and side effects according to clinical indication."
+      }
+    });
+
+    // 2. Fallback: Wikipedia REST Summary API (direct match for Indian-specific salts & supplements)
     for (const term of candidates) {
       const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(term)}`;
-      const wiki = await this._fetchJsonWithTimeout(url, 7000);
+      const wiki = await this._fetchJsonWithTimeout(url, 6000);
       if (wiki && wiki.extract && !/may refer to/i.test(wiki.extract)) {
-        const fallback = {
-          source: "Wikipedia Summary",
-          matchedTerm: term,
-          title: String(wiki.title || term).toUpperCase(),
-          sourceUrl: wiki.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(term)}`,
-          sections: {
-            introduction: this._cleanText(wiki.extract, 900),
-            adult_doses: "Detailed adult dose not available in summary — verify via DailyMed or official package insert.",
-            pediatrics_doses: "Detailed pediatric dose not available in summary — verify weight/age-based dosing before dispensing.",
-            dose_adjustment: "Verify renal and hepatic dose adjustments via official prescribing information.",
-            pregnancy_lactation: "Verify pregnancy & lactation safety category before dispensing.",
-            mode_of_action: "Refer to full pharmacology reference link below for mechanism details.",
-            adverse_drug_reactions: "Refer to official package insert for complete adverse drug reaction profile.",
-            contraindications_warnings: "Check allergies, drug interactions, and warnings before dispensing.",
-            general_considerations: "Confirm dose, frequency, duration, and patient history before dispensing.",
-            monitoring_parameters: "Monitor efficacy and side effects according to clinical indication."
-          }
-        };
+        const fallback = buildWikiResult(wiki, term);
         this.saveCache(primaryKey, fallback);
         return fallback;
+      }
+    }
+
+    // 3. Fallback: Wikipedia OpenSearch API (resolves phrases like "Multivitamin and multimineral" -> "Multivitamin")
+    for (const term of candidates) {
+      const osUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(term)}&limit=3&namespace=0&format=json&origin=*`;
+      const osJson = await this._fetchJsonWithTimeout(osUrl, 6000);
+      const titles = Array.isArray(osJson) && Array.isArray(osJson[1]) ? osJson[1] : [];
+      for (const hitTitle of titles) {
+        if (!hitTitle) continue;
+        const wiki = await this._fetchJsonWithTimeout(
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hitTitle)}`,
+          6000
+        );
+        if (wiki && wiki.extract && !/may refer to/i.test(wiki.extract)) {
+          const fallback = buildWikiResult(wiki, hitTitle);
+          this.saveCache(primaryKey, fallback);
+          return fallback;
+        }
       }
     }
 
