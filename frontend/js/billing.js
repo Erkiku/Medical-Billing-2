@@ -695,8 +695,19 @@ MedHub.billing = {
     };
 
     docName?.addEventListener("focus", () => renderDocDropdown("", true));
+    docName?.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (self._bindToken !== bindToken || !docDropdown) return;
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        if (activeEl !== docName && activeEl !== docDropToggleBtn && !docDropdown.contains?.(activeEl)) {
+          docDropdown.style.display = "none";
+        }
+      }, 140);
+    });
     docName?.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && docDropdown) docDropdown.style.display = "none";
+      if ((e.key === "Escape" || e.key === "Tab" || e.key === "Enter") && docDropdown) {
+        docDropdown.style.display = "none";
+      }
     });
     docDropToggleBtn?.addEventListener("click", (e) => {
       e.preventDefault?.();
@@ -710,6 +721,7 @@ MedHub.billing = {
     });
     docManageBtn?.addEventListener("click", (e) => {
       e.preventDefault?.();
+      if (docDropdown) docDropdown.style.display = "none";
       self.showManageDoctorsModal();
     });
 
@@ -1520,7 +1532,7 @@ MedHub.billing = {
 
     addBtn?.addEventListener("click", commitMargItem);
 
-    // Close dropdowns on outside click (deduplicated across re-renders)
+    // Close dropdowns on outside click or keyboard focus shift (deduplicated across re-renders)
     if (this._docClickHandler) document.removeEventListener?.("click", this._docClickHandler);
     this._docClickHandler = (e) => {
       if (self._bindToken !== bindToken) return;
@@ -1532,6 +1544,18 @@ MedHub.billing = {
       }
     };
     document.addEventListener("click", this._docClickHandler);
+
+    if (this._docFocusInHandler) document.removeEventListener?.("focusin", this._docFocusInHandler);
+    this._docFocusInHandler = (e) => {
+      if (self._bindToken !== bindToken) return;
+      if (docDropdown && docName && e.target !== docName && e.target !== docDropToggleBtn && !docDropdown.contains?.(e.target)) {
+        docDropdown.style.display = "none";
+      }
+      if (prodDropdown && prodInput && e.target !== prodInput && !prodDropdown.contains?.(e.target)) {
+        prodDropdown.style.display = "none";
+      }
+    };
+    document.addEventListener?.("focusin", this._docFocusInHandler);
 
     // Cart inline edits (Strip / Tab with auto strip carry-over) (deduplicated across re-renders)
     if (this._containerInputHandler) container.removeEventListener?.("input", this._containerInputHandler);
