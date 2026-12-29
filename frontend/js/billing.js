@@ -285,7 +285,7 @@ MedHub.billing = {
                   <td class="marg-cell-td">
                     <input type="number" id="marg-prod-strip" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Full Strips / Packs" />
                   </td>
-                  <td class="marg-cell-td">
+                  <td class="marg-cell-td" style="position: relative;">
                     <input type="number" id="marg-prod-tab" class="marg-grid-input text-right" value="0" min="0" placeholder="0" title="Loose Tablets / Units (auto-converts to Strip when >= Pack size)" />
                     <div id="marg-qty-smart-hint" style="font-size:8.5px;color:#1d4ed8;text-align:right;white-space:nowrap;line-height:1;margin-top:1px;"></div>
                   </td>

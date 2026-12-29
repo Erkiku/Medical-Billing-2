@@ -6292,9 +6292,84 @@ input[type="number"] {
   min-width: 880px;
 }
 
-#cart-table th,
+#cart-table th {
+  padding: 6px 6px !important;
+}
+
 #cart-table td {
-  padding: 11px 14px !important;
+  padding: 0 !important;
+}
+
+#cart-table tbody tr.marg-cart-row td:not(.marg-cell-td),
+#cart-table tbody td.marg-sn-cell {
+  padding: 3px 6px !important;
+}
+
+#cart-table tbody tr.marg-active-entry-row td.marg-cell-td {
+  padding: 0 !important;
+  height: 36px !important;
+  vertical-align: middle !important;
+}
+
+#cart-table tbody tr.marg-active-entry-row td.marg-cell-td .marg-grid-input,
+#cart-table tbody tr.marg-active-entry-row td.marg-cell-td .marg-add-btn {
+  display: block !important;
+  width: 100% !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  box-sizing: border-box !important;
+}
+
+#cart-table tbody tr.marg-active-entry-row td.marg-cell-td .marg-grid-input {
+  padding: 0 8px !important;
+  line-height: 36px !important;
+}
+
+#cart-table tbody tr.marg-active-entry-row td.marg-cell-td .marg-grid-input:focus {
+  border: none !important;
+  box-shadow: inset 0 0 0 2px #dc2626 !important;
+}
+
+#cart-table tbody tr.marg-cart-row td.marg-cell-td .marg-grid-input {
+  display: block !important;
+  width: 100% !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  margin: 0 !important;
+  padding: 0 6px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  box-sizing: border-box !important;
+}
+
+#cart-table tbody tr.marg-cart-row td.marg-cell-td .marg-grid-input:focus {
+  border: none !important;
+  box-shadow: inset 0 0 0 2px #dc2626 !important;
+}
+
+#cart-table #marg-qty-smart-hint {
+  position: absolute;
+  bottom: 1px;
+  right: 4px;
+  pointer-events: none;
+  margin: 0 !important;
+}
+
+#pur-items-table.pur-marg-items-table tbody tr.pur-item-row td {
+  padding: 0 !important;
+  height: 36px !important;
+}
+
+#pur-items-table.pur-marg-items-table tbody tr.pur-item-row input:not([type="hidden"]),
+#pur-items-table.pur-marg-items-table tbody tr.pur-item-row select {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 
 #cart-table th:nth-child(2),
