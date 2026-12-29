@@ -5713,39 +5713,39 @@ input[type="number"] {
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within {
-  background: #1e3a8a !important;
+  background: #f8fafc !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within select {
-  background: transparent !important;
-  color: #ffffff !important;
+  background: #ffffff !important;
+  color: #000000 !important;
   border: none !important;
   box-shadow: none !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input:focus,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within select:focus {
-  background: #2563eb !important;
-  color: #ffffff !important;
+  background: #ffffff !important;
+  color: #000000 !important;
   border: none !important;
-  box-shadow: inset 0 0 0 2px #93c5fd !important;
+  box-shadow: inset 0 0 0 2px #000000 !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input::placeholder {
-  color: #bfdbfe !important;
+  color: #64748b !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within td,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within span,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within div {
-  color: #ffffff !important;
+  color: #000000 !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within .pur-med-caret-btn {
-  background: #2563eb !important;
-  color: #ffffff !important;
-  border-color: #93c5fd !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+  border-color: #000000 !important;
 }
 
 .pur-marg-footer {
@@ -6334,8 +6334,10 @@ input[type="number"] {
 }
 
 #cart-table tbody tr.marg-active-entry-row td.marg-cell-td .marg-grid-input:focus {
+  background: #ffffff !important;
+  color: #000000 !important;
   border: none !important;
-  box-shadow: inset 0 0 0 2px #dc2626 !important;
+  box-shadow: inset 0 0 0 2px #000000 !important;
 }
 
 #cart-table tbody tr.marg-cart-row td.marg-cell-td .marg-grid-input {
@@ -6352,8 +6354,10 @@ input[type="number"] {
 }
 
 #cart-table tbody tr.marg-cart-row td.marg-cell-td .marg-grid-input:focus {
+  background: #ffffff !important;
+  color: #000000 !important;
   border: none !important;
-  box-shadow: inset 0 0 0 2px #dc2626 !important;
+  box-shadow: inset 0 0 0 2px #000000 !important;
 }
 
 #cart-table #marg-qty-smart-hint {
@@ -6668,16 +6672,16 @@ input[type="number"] {
   display: none !important;
 }
 
-/* Marg Blueprint Active Focused Cell Highlight */
+/* High-Contrast Black & White Active Focused Cell Highlight */
 .marg-grid-input:focus {
-  background: #1d4ed8 !important;
-  color: #ffffff !important;
+  background: #ffffff !important;
+  color: #000000 !important;
   border: none !important;
-  box-shadow: inset 0 0 0 2px #dc2626 !important;
+  box-shadow: inset 0 0 0 2px #000000 !important;
 }
 
 .marg-grid-input:focus::placeholder {
-  color: #dbeafe;
+  color: #64748b;
 }
 
 .marg-active-entry-row .medicine-dropdown-results {
