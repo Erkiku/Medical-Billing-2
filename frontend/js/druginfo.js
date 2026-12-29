@@ -347,5 +347,10 @@ MedHub.drugInfo = {
         runFetch(true);
       }
     });
+
+    // Auto-fetch live clinical details immediately when opening any uncached medicine
+    if (!cached && defaultQuery) {
+      runFetch(false);
+    }
   }
 };
