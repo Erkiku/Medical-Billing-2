@@ -5640,16 +5640,75 @@ input[type="number"] {
 }
 
 .pur-marg-items-table tbody tr.pur-item-row td {
-  padding: 3px 4px !important;
-  border-bottom: 1px solid #e2e8f0 !important;
-  border-right: 1px solid #e2e8f0 !important;
+  padding: 0 !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+  border-right: 1px solid #cbd5e1 !important;
+  vertical-align: middle !important;
+  height: 36px;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row input,
 .pur-marg-items-table tbody tr.pur-item-row select {
-  height: 24px !important;
-  padding: 2px 4px !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 34px !important;
+  padding: 4px 6px !important;
+  margin: 0 !important;
   font-size: 12px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent;
+  box-sizing: border-box !important;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row input.pur-item-qty,
+.pur-marg-items-table tbody tr.pur-item-row input.pur-item-free,
+.pur-marg-items-table tbody tr.pur-item-row input.pur-item-return {
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 2px 3px 0 !important;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row .pur-qty-tablets-hint,
+.pur-marg-items-table tbody tr.pur-item-row .pur-free-hint,
+.pur-marg-items-table tbody tr.pur-item-row .pur-return-hint {
+  margin: 0 !important;
+  padding: 0 2px 2px !important;
+  line-height: 1.05 !important;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row .pur-med-input-wrap {
+  height: 100%;
+  min-height: 34px;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row .expiry-my-compact {
+  gap: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 84px;
+  align-items: center;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row .expiry-my-compact .expiry-my-select {
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  min-width: 38px !important;
+  height: 34px !important;
+  padding: 2px 2px !important;
+  font-size: 11.5px !important;
+  text-align: center;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row .pur-del-btn {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 36px !important;
+  border: none !important;
   border-radius: 0 !important;
 }
 
@@ -5659,16 +5718,18 @@ input[type="number"] {
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within select {
-  background: rgba(255, 255, 255, 0.1) !important;
+  background: transparent !important;
   color: #ffffff !important;
-  border-color: rgba(255, 255, 255, 0.35) !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input:focus,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within select:focus {
   background: #14532d !important;
   color: #fde047 !important;
-  border-color: #fde047 !important;
+  border: none !important;
+  box-shadow: inset 0 0 0 2px #fde047 !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within td,
@@ -6475,30 +6536,42 @@ input[type="number"] {
 }
 
 .marg-cell-td {
-  padding: 2px !important;
+  padding: 0 !important;
+  vertical-align: middle !important;
 }
 
 .marg-grid-input {
   width: 100%;
-  height: 26px;
-  min-height: 26px;
-  padding: 2px 5px;
+  height: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   color: #0f172a;
   background: #ffffff;
-  border: 1.5px solid #cbd5e1;
+  border: none;
   border-radius: 0;
+  box-shadow: none;
   outline: none;
   box-sizing: border-box;
-  transition: all 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .marg-cart-row .marg-grid-input {
-  height: 22px;
-  min-height: 22px;
-  padding: 1px 5px;
+  height: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
   font-size: 11.5px;
+}
+
+.marg-cell-td .marg-add-btn {
+  width: 100%;
+  height: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 0;
 }
 
 .marg-cart-row .badge-code,
@@ -6520,8 +6593,8 @@ input[type="number"] {
 .marg-grid-input:focus {
   background: #1d4ed8 !important;
   color: #ffffff !important;
-  border: 2px solid #dc2626 !important;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25) !important;
+  border: none !important;
+  box-shadow: inset 0 0 0 2px #dc2626 !important;
 }
 
 .marg-grid-input:focus::placeholder {
