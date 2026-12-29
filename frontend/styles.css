@@ -5454,16 +5454,16 @@ input[type="number"] {
   justify-content: stretch !important;
 }
 /* ============================================================================
-   MARG CLASSIC PURCHASE ENTRY REDESIGN (TEAL-SLATE HEADER, MINT FOOTER & GREEN ROW BAR)
+   PURCHASE ENTRY REDESIGN (UNIFIED ROYAL BLUE, WHITE & CREAMY THEME)
    ============================================================================ */
 .pur-marg-shell {
   background: #ffffff !important;
-  border: 1.5px solid #426666 !important;
+  border: 1.5px solid #2563eb !important;
   overflow: hidden !important;
 }
 
 .pur-marg-topbar {
-  background: #426666;
+  background: #1e3a8a;
   color: #ffffff;
   padding: 5px 12px;
   display: flex;
@@ -5499,7 +5499,7 @@ input[type="number"] {
 .pur-marg-clock-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
-  background: #1f2937;
+  background: #0f2557;
   color: #f8fafc;
   padding: 3px 8px;
   border-radius: 4px;
@@ -5517,8 +5517,8 @@ input[type="number"] {
 }
 
 .pur-marg-top-btn.primary {
-  background: #16a34a;
-  border-color: #22c55e;
+  background: #2563eb;
+  border-color: #93c5fd;
 }
 
 .pur-marg-top-btn:hover {
@@ -5545,8 +5545,8 @@ input[type="number"] {
 }
 
 .pur-marg-party-header {
-  background: #eff6eb;
-  border-bottom: 1.5px solid #8ea88a;
+  background: #fdfbf7;
+  border-bottom: 1.5px solid #cbd5e1;
   padding: 6px 12px;
   display: flex;
   flex-direction: column;
@@ -5596,13 +5596,13 @@ input[type="number"] {
   font-weight: 700;
   color: #0f172a;
   background: #ffffff;
-  border: 1px solid #94b48c;
+  border: 1px solid #cbd5e1;
   border-radius: 0;
   outline: none;
 }
 
 .pur-marg-input:focus {
-  border-color: #1d4ed8;
+  border-color: #2563eb;
   background: #eff6ff;
 }
 
@@ -5629,14 +5629,14 @@ input[type="number"] {
   position: sticky;
   top: 0;
   z-index: 3;
-  background: #d8ebd2 !important;
-  color: #0f172a !important;
+  background: #eff6ff !important;
+  color: #1e3a8a !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px !important;
   font-weight: 800 !important;
   padding: 6px 5px !important;
-  border-bottom: 1.5px solid #8ea88a !important;
-  border-right: 1px solid #b5ccaf !important;
+  border-bottom: 1.5px solid #cbd5e1 !important;
+  border-right: 1px solid #cbd5e1 !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row td {
@@ -5713,7 +5713,7 @@ input[type="number"] {
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within {
-  background: #264636 !important;
+  background: #1e3a8a !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input,
@@ -5726,10 +5726,14 @@ input[type="number"] {
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within input:focus,
 .pur-marg-items-table tbody tr.pur-item-row:focus-within select:focus {
-  background: #14532d !important;
-  color: #fde047 !important;
+  background: #2563eb !important;
+  color: #ffffff !important;
   border: none !important;
-  box-shadow: inset 0 0 0 2px #fde047 !important;
+  box-shadow: inset 0 0 0 2px #93c5fd !important;
+}
+
+.pur-marg-items-table tbody tr.pur-item-row:focus-within input::placeholder {
+  color: #bfdbfe !important;
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within td,
@@ -5739,16 +5743,16 @@ input[type="number"] {
 }
 
 .pur-marg-items-table tbody tr.pur-item-row:focus-within .pur-med-caret-btn {
-  background: #14532d !important;
+  background: #2563eb !important;
   color: #ffffff !important;
-  border-color: #86efac !important;
+  border-color: #93c5fd !important;
 }
 
 .pur-marg-footer {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1fr;
-  background: #eff6eb;
-  border-top: 1.5px solid #8ea88a;
+  background: #fdfbf7;
+  border-top: 1.5px solid #cbd5e1;
   flex-shrink: 0;
 }
 
@@ -5760,7 +5764,7 @@ input[type="number"] {
 
 .pur-marg-foot-col {
   padding: 8px 12px;
-  border-right: 1px solid #8ea88a;
+  border-right: 1px solid #cbd5e1;
   font-size: 12px;
 }
 
@@ -5791,7 +5795,7 @@ input[type="number"] {
 .pur-marg-cal-bar {
   margin-top: 5px;
   padding-top: 4px;
-  border-top: 1px dashed #94b48c;
+  border-top: 1px dashed #cbd5e1;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10.5px;
   color: #334155;
@@ -5855,7 +5859,7 @@ input[type="number"] {
   padding: 0 16px;
   border-radius: 5px;
   border: none;
-  background: #264636;
+  background: #2563eb;
   color: #ffffff;
   font-size: 12px;
   font-weight: 800;
@@ -5863,7 +5867,7 @@ input[type="number"] {
 }
 
 .pur-marg-btn-save:hover {
-  background: #14532d;
+  background: #1e40af;
 }
 
 #pur-sub-add-medicine-wrap .modal-overlay {
