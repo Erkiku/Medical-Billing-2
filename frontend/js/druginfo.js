@@ -391,6 +391,35 @@ MedHub.drugInfo = {
     };
   },
 
+  _toBullets(text, maxBullets = 5, maxBulletLen = 190) {
+    let raw = Array.isArray(text) ? text.join(" ") : String(text || "");
+    raw = raw
+      .replace(/<[^>]+>/g, " ")
+      .replace(/^\s*(?:\d+(?:\.\d+)?\s*)?(?:INDICATIONS AND USAGE|DOSAGE AND ADMINISTRATION|PEDIATRIC USE|GERIATRIC USE|USE IN SPECIFIC POPULATIONS|PREGNANCY(?: OR BREAST[- ]FEEDING)?|LACTATION|NURSING MOTHERS|MECHANISM OF ACTION|CLINICAL PHARMACOLOGY|ADVERSE REACTIONS|CONTRAINDICATIONS|WARNINGS AND PRECAUTIONS|WARNINGS|PRECAUTIONS|INFORMATION FOR PATIENTS|LABORATORY TESTS|BOXED WARNING|DESCRIPTION|PURPOSE)\s*:?\s*/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!raw) return [];
+    const parts = raw
+      .split(/(?<=[.!?])\s+|\s*[•;]\s+/)
+      .map(s => s.replace(/^\s*(?:[-–•*]|\(\w+\))\s*/, "").trim())
+      .filter(s => s.length >= 12 && !/^\(?\s*See\s+[A-Z\s.]+\)?\.?$/i.test(s));
+    const bullets = [];
+    for (const part of parts) {
+      if (bullets.length >= maxBullets) break;
+      if (part.length <= maxBulletLen) {
+        bullets.push(part);
+      } else {
+        const cut = part.slice(0, maxBulletLen);
+        const lastSpace = cut.lastIndexOf(" ");
+        bullets.push((lastSpace > maxBulletLen * 0.65 ? cut.slice(0, lastSpace) : cut).trim() + " ...");
+      }
+    }
+    if (!bullets.length && raw) {
+      bullets.push(raw.length > maxBulletLen ? raw.slice(0, maxBulletLen).trim() + " ..." : raw);
+    }
+    return bullets;
+  },
+
   renderResultHtml(data) {
     if (!data) return "";
     if (data.error) {
@@ -401,15 +430,29 @@ MedHub.drugInfo = {
       `;
     }
     const esc = (v) => this._escapeHtml(v);
-    const cardsHtml = this.SECTIONS.map(sec => `
-      <div class="druginfo-sec-card">
-        <div class="druginfo-sec-title">
-          <span>${sec.icon}</span>
-          <strong>${esc(sec.title)}</strong>
+    const fullRefUrl = data.dailyMedUrl
+      || data.sourceUrl
+      || `https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=${encodeURIComponent(data.matchedTerm || data.title || "")}`;
+    const medlineUrl = data.medlineUrl
+      || `https://medlineplus.gov/druginfo/meds/search.html?query=${encodeURIComponent(data.matchedTerm || data.title || "")}`;
+    const cardsHtml = this.SECTIONS.map(sec => {
+      const bullets = this._toBullets(data.sections?.[sec.key] || "", 5, 190);
+      const listHtml = bullets.length
+        ? `<ul class="druginfo-bullets">${bullets.map(b => `<li>${esc(b)}</li>`).join("")}</ul>`
+        : `<div class="druginfo-sec-body">Not available in source label.</div>`;
+      return `
+        <div class="druginfo-sec-card">
+          <div class="druginfo-sec-title">
+            <span>${sec.icon}</span>
+            <strong>${esc(sec.title)}</strong>
+          </div>
+          ${listHtml}
+          <div class="druginfo-card-foot">
+            <a href="${esc(fullRefUrl)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">Read full details ↗</a>
+          </div>
         </div>
-        <div class="druginfo-sec-body">${esc(data.sections?.[sec.key] || "Not available in source label.")}</div>
-      </div>
-    `).join("");
+      `;
+    }).join("");
 
     return `
       <div class="druginfo-meta-bar">
@@ -417,15 +460,15 @@ MedHub.drugInfo = {
         <span>Source: <strong>${esc(data.source)}</strong></span>
         <span style="display:flex;gap:10px;flex-wrap:wrap;">
           ${data.sourceUrl ? `<a href="${esc(data.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">Source ↗</a>` : ""}
-          <a href="${esc(data.dailyMedUrl || `https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=${encodeURIComponent(data.matchedTerm || data.title || "")}`)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">DailyMed (NIH) ↗</a>
-          <a href="${esc(data.medlineUrl || `https://medlineplus.gov/druginfo/meds/search.html?query=${encodeURIComponent(data.matchedTerm || data.title || "")}`)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">MedlinePlus ↗</a>
+          <a href="${esc(fullRefUrl)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">DailyMed (NIH) ↗</a>
+          <a href="${esc(medlineUrl)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">MedlinePlus ↗</a>
         </span>
       </div>
       <div class="druginfo-sections-grid">
         ${cardsHtml}
       </div>
       <div class="druginfo-disclaimer">
-        Reference summary fetched from public medical data. Always verify exact dosing, interactions, and patient contraindications against official prescribing information before dispensing.
+        Summary points fetched from public medical data. Always verify exact dosing, interactions, and patient contraindications via the external official reference links above before dispensing.
       </div>
     `;
   },
