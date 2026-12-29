@@ -7,7 +7,7 @@
 window.MedHub = window.MedHub || {};
 
 MedHub.drugInfo = {
-  CACHE_PREFIX: "medhub_drug_info_v1:",
+  CACHE_PREFIX: "medhub_drug_info_v2:",
   SECTIONS: [
     { key: "introduction", title: "Introduction", icon: "📘" },
     { key: "adult_doses", title: "Adult Doses", icon: "🧑" },
@@ -190,6 +190,107 @@ MedHub.drugInfo = {
     }
   },
 
+  parseWikipediaFullExtract(title, fullText, pageUrl, matchedTerm) {
+    const raw = String(fullText || "").trim();
+    const sectionsMap = {};
+    const parts = raw.split(/\n(?===\s*[^=]+?\s*==\n)/);
+    sectionsMap._intro = this._cleanText(parts[0] || "", 900);
+    for (let i = 1; i < parts.length; i++) {
+      const m = parts[i].match(/^==\s*([^=]+?)\s*==\s*\n([\s\S]*)$/);
+      if (!m) continue;
+      const key = m[1].trim().toLowerCase();
+      // Strip sub-headings markup (=== ... ===) while keeping readable text
+      const body = m[2].replace(/===+\s*([^=]+?)\s*===+/g, "$1: ").trim();
+      sectionsMap[key] = body;
+    }
+
+    const pick = (...patterns) => {
+      const chunks = [];
+      for (const [k, v] of Object.entries(sectionsMap)) {
+        if (k === "_intro" || !v) continue;
+        if (patterns.some(rx => rx.test(k))) chunks.push(v);
+      }
+      return chunks.join(" ");
+    };
+
+    const medUses = pick(/medical use|indication|clinical use|therapeutic use|uses?/i);
+    const dosageTxt = pick(/dosage|dosing|administration|route/i);
+    const sideEffects = pick(/adverse|side effect|toxicity/i);
+    const contraTxt = pick(/contraindication|warning|caution|interaction|overdose/i);
+    const pregTxt = pick(/pregnancy|breastfeed|lactation|special population|nursing|pediatric|paediatric/i);
+    const pharmTxt = pick(/mechanism|pharmacolog|pharmacodynamic|action|how it works|composition/i);
+    const allClinical = [medUses, dosageTxt, sideEffects, contraTxt, pregTxt, pharmTxt, sectionsMap._intro].filter(Boolean).join(" ");
+
+    const intro = this._cleanText(sectionsMap._intro || medUses, 900);
+    const adultDoses = this._cleanText(dosageTxt, 850)
+      || this._extractSentences(allClinical, /\b(?:adult|daily|dose|dosage|tablet|capsule|mg|mcg|oral|administered|recommended)\b/i, 750)
+      || "Refer to DailyMed / official prescribing information below for exact adult dosing.";
+    const pedDoses = this._extractSentences(`${pregTxt} ${dosageTxt} ${medUses}`, /\b(?:pediatric|paediatric|child|children|infant|neonate|adolescent|mg\/kg|under\s+\d+\s+years)\b/i, 750)
+      || "Verify pediatric age/weight-based dosing with official prescribing information before dispensing.";
+    const doseAdj = this._extractSentences(allClinical, /\b(?:renal|kidney|creatinine|hepatic|liver|cirrhosis|elderly|geriatric|adjust|adjustment|impairment|dialysis|reduce\s+dose)\b/i, 750)
+      || "Check renal, hepatic, and geriatric dose adjustments against official prescribing guidelines.";
+    const pregLact = this._cleanText(pregTxt, 800)
+      || this._extractSentences(allClinical, /\b(?:pregnan|breastfeed|lactat|fetus|foetus|teratogen|trimester|nursing)\b/i, 750)
+      || "Confirm pregnancy & lactation safety classification before dispensing.";
+    const modeOfAction = this._cleanText(pharmTxt, 850)
+      || this._extractSentences(allClinical, /\b(?:inhibit|block|bind|receptor|enzyme|agonist|antagonist|mechanism|acts by|works by|suppress)\b/i, 750)
+      || "Refer to official pharmacology reference link below for mechanism details.";
+    const adr = this._cleanText(sideEffects, 850)
+      || this._extractSentences(allClinical, /\b(?:side effect|adverse|nausea|vomit|diarrh|headache|dizz|rash|allerg|fatigue|bleed|constipat|drows)\b/i, 750)
+      || "Monitor for hypersensitivity and common GI/CNS adverse effects; verify full ADR list in package insert.";
+    const contraWarn = this._cleanText(contraTxt, 900)
+      || this._extractSentences(allClinical, /\b(?:contraindicat|avoid|warning|hypersensitiv|interaction|severe|caution|risk)\b/i, 800)
+      || "Check allergies, drug interactions, and major warnings before dispensing.";
+    const generalCons = this._extractSentences(`${medUses} ${contraTxt} ${dosageTxt} ${sectionsMap._intro}`, /\b(?:food|meal|empty stomach|alcohol|storage|swallow|crush|chew|complete the course|allergy|history|doctor|physician|counsel)\b/i, 750)
+      || this._cleanText(medUses, 700)
+      || "Verify patient allergies, duplicate therapy, and concurrent medications before dispensing.";
+    const monitoring = this._extractSentences(allClinical, /\b(?:monitor|blood pressure|heart rate|ecg|cbc|liver|renal|creatinine|serum|electrolyte|potassium|sodium|glucose|inr|vitamin|test|level|symptom)\b/i, 750)
+      || "Monitor therapeutic response, symptom resolution, and signs of adverse reactions.";
+
+    return {
+      source: "Wikipedia Full Monograph (CC BY-SA)",
+      matchedTerm: matchedTerm || title,
+      title: String(title || matchedTerm).toUpperCase(),
+      sourceUrl: pageUrl || `https://en.wikipedia.org/wiki/${encodeURIComponent(title || matchedTerm)}`,
+      dailyMedUrl: `https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=${encodeURIComponent(title || matchedTerm)}`,
+      medlineUrl: `https://medlineplus.gov/druginfo/meds/search.html?query=${encodeURIComponent(title || matchedTerm)}`,
+      sections: {
+        introduction: intro || "Drug overview not available.",
+        adult_doses: adultDoses,
+        pediatrics_doses: pedDoses,
+        dose_adjustment: doseAdj,
+        pregnancy_lactation: pregLact,
+        mode_of_action: modeOfAction,
+        adverse_drug_reactions: adr,
+        contraindications_warnings: contraWarn,
+        general_considerations: generalCons,
+        monitoring_parameters: monitoring
+      }
+    };
+  },
+
+  async _fetchWikiFullArticle(title) {
+    const url = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&redirects=1&titles=${encodeURIComponent(title)}&format=json&origin=*`;
+    const json = await this._fetchJsonWithTimeout(url, 6500);
+    const pages = json?.query?.pages;
+    if (!pages || typeof pages !== "object") return null;
+    const page = Object.values(pages)[0];
+    if (!page || page.missing !== undefined || !page.extract || /may refer to/i.test(page.extract)) return null;
+    const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title || title)}`;
+    return this.parseWikipediaFullExtract(page.title || title, page.extract, pageUrl, title);
+  },
+
+  async _fetchRxNormCorrection(term) {
+    const url = `https://rxnav.nlm.nih.gov/REST/approximateTerm.json?term=${encodeURIComponent(term)}&maxEntries=2`;
+    const json = await this._fetchJsonWithTimeout(url, 5500);
+    const candidates = json?.approximateGroup?.candidate;
+    if (!Array.isArray(candidates) || !candidates.length) return [];
+    return candidates
+      .map(c => String(c.name || "").trim())
+      .filter(n => n && n.length >= 3)
+      .slice(0, 2);
+  },
+
   async fetchClinicalDetails(med, options = {}) {
     const overrideQuery = String(options.query || "").trim();
     const forceFresh = Boolean(options.forceFresh);
@@ -236,51 +337,50 @@ MedHub.drugInfo = {
       }
     }
 
-    const buildWikiResult = (wiki, matchedTerm) => ({
-      source: "Wikipedia Summary",
-      matchedTerm,
-      title: String(wiki.title || matchedTerm).toUpperCase(),
-      sourceUrl: wiki.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(wiki.title || matchedTerm)}`,
-      sections: {
-        introduction: this._cleanText(wiki.extract, 900),
-        adult_doses: "Detailed adult dose not available in summary — verify via DailyMed or official package insert.",
-        pediatrics_doses: "Detailed pediatric dose not available in summary — verify weight/age-based dosing before dispensing.",
-        dose_adjustment: "Verify renal and hepatic dose adjustments via official prescribing information.",
-        pregnancy_lactation: "Verify pregnancy & lactation safety category before dispensing.",
-        mode_of_action: "Refer to full pharmacology reference link below for mechanism details.",
-        adverse_drug_reactions: "Refer to official package insert for complete adverse drug reaction profile.",
-        contraindications_warnings: "Check allergies, drug interactions, and warnings before dispensing.",
-        general_considerations: "Confirm dose, frequency, duration, and patient history before dispensing.",
-        monitoring_parameters: "Monitor efficacy and side effects according to clinical indication."
-      }
-    });
-
-    // 2. Fallback: Wikipedia REST Summary API (direct match for Indian-specific salts & supplements)
+    // 2. Fallback: Wikipedia Full Monograph (real structured clinical sections)
     for (const term of candidates) {
-      const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(term)}`;
-      const wiki = await this._fetchJsonWithTimeout(url, 6000);
-      if (wiki && wiki.extract && !/may refer to/i.test(wiki.extract)) {
-        const fallback = buildWikiResult(wiki, term);
-        this.saveCache(primaryKey, fallback);
-        return fallback;
+      const fullArt = await this._fetchWikiFullArticle(term);
+      if (fullArt) {
+        this.saveCache(primaryKey, fullArt);
+        return fullArt;
       }
     }
 
-    // 3. Fallback: Wikipedia OpenSearch API (resolves phrases like "Multivitamin and multimineral" -> "Multivitamin")
+    // 3. Fallback: Wikipedia OpenSearch API -> Full Monograph (handles "Multivitamin and multimineral" -> "Multivitamin")
     for (const term of candidates) {
       const osUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(term)}&limit=3&namespace=0&format=json&origin=*`;
       const osJson = await this._fetchJsonWithTimeout(osUrl, 6000);
       const titles = Array.isArray(osJson) && Array.isArray(osJson[1]) ? osJson[1] : [];
       for (const hitTitle of titles) {
         if (!hitTitle) continue;
-        const wiki = await this._fetchJsonWithTimeout(
-          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hitTitle)}`,
+        const fullArt = await this._fetchWikiFullArticle(hitTitle);
+        if (fullArt) {
+          this.saveCache(primaryKey, fullArt);
+          return fullArt;
+        }
+      }
+    }
+
+    // 4. Fallback: NLM RxNorm spelling/ingredient resolver -> openFDA / Wikipedia
+    for (const term of candidates.slice(0, 2)) {
+      const rxNames = await this._fetchRxNormCorrection(term);
+      for (const rxName of rxNames) {
+        const cleanRx = this._normalizeToken(rxName).split(" ")[0] || rxName;
+        if (!cleanRx || cleanRx.length < 3) continue;
+        const fdaJson = await this._fetchJsonWithTimeout(
+          `https://api.fda.gov/drug/label.json?search=openfda.generic_name:${encodeURIComponent(`"${cleanRx}"`)}&limit=1`,
           6000
         );
-        if (wiki && wiki.extract && !/may refer to/i.test(wiki.extract)) {
-          const fallback = buildWikiResult(wiki, hitTitle);
-          this.saveCache(primaryKey, fallback);
-          return fallback;
+        const label = fdaJson && Array.isArray(fdaJson.results) ? fdaJson.results[0] : null;
+        if (label) {
+          const parsed = this.parseOpenFdaLabel(label, cleanRx);
+          this.saveCache(primaryKey, parsed);
+          return parsed;
+        }
+        const fullArt = await this._fetchWikiFullArticle(cleanRx);
+        if (fullArt) {
+          this.saveCache(primaryKey, fullArt);
+          return fullArt;
         }
       }
     }
@@ -315,7 +415,11 @@ MedHub.drugInfo = {
       <div class="druginfo-meta-bar">
         <span>Matched: <strong>${esc(data.title || data.matchedTerm)}</strong></span>
         <span>Source: <strong>${esc(data.source)}</strong></span>
-        ${data.sourceUrl ? `<a href="${esc(data.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">Open Full Reference ↗</a>` : ""}
+        <span style="display:flex;gap:10px;flex-wrap:wrap;">
+          ${data.sourceUrl ? `<a href="${esc(data.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">Source ↗</a>` : ""}
+          <a href="${esc(data.dailyMedUrl || `https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=${encodeURIComponent(data.matchedTerm || data.title || "")}`)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">DailyMed (NIH) ↗</a>
+          <a href="${esc(data.medlineUrl || `https://medlineplus.gov/druginfo/meds/search.html?query=${encodeURIComponent(data.matchedTerm || data.title || "")}`)}" target="_blank" rel="noopener noreferrer" class="druginfo-ext-link">MedlinePlus ↗</a>
+        </span>
       </div>
       <div class="druginfo-sections-grid">
         ${cardsHtml}
