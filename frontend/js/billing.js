@@ -412,6 +412,41 @@ MedHub.billing = {
     this.bindEvents(container);
   },
 
+  getPurchaseRatePerUnit(item, packSizeFallback = "1x10") {
+    if (!item) return { perPack: 0, perUnit: 0, unitsPerPack: 1 };
+    const packStr = item.pack_size || packSizeFallback || "1x10";
+    const parsedP = MedHub.parsePackSize ? MedHub.parsePackSize(packStr) : { unitsPerPack: 10 };
+    const upp = Math.max(1, Number(item.units_per_pack || parsedP.unitsPerPack || 10));
+    let rawPackPurchase = Number(item.chosenBatch?.purchase_price) || Number(item.purchase_price) || 0;
+    if (!(rawPackPurchase > 0)) {
+      const pool = (MedHub.state?.medicines && MedHub.state.medicines.length)
+        ? MedHub.state.medicines
+        : (MedHub.api?._getLocalMedicines ? MedHub.api._getLocalMedicines() : []);
+      const matched = pool.find(m =>
+        (item.medicine_id && String(m.id) === String(item.medicine_id)) ||
+        (item.name && m.name && String(m.name).trim().toLowerCase() === String(item.name).trim().toLowerCase())
+      );
+      if (matched) rawPackPurchase = Number(matched.purchase_price) || 0;
+    }
+    const perUnit = rawPackPurchase > 0 ? Number((rawPackPurchase / upp).toFixed(4)) : 0;
+    return { perPack: rawPackPurchase, perUnit, unitsPerPack: upp };
+  },
+
+  checkBelowPurchaseRate(item, unitSellingRate) {
+    const rate = Number(unitSellingRate);
+    if (!Number.isFinite(rate) || rate <= 0) return { isBelow: false, perPack: 0, perUnit: 0, unitsPerPack: 1 };
+    const info = this.getPurchaseRatePerUnit(item, item?.pack_size);
+    if (!(info.perUnit > 0)) return { isBelow: false, ...info };
+    const isBelow = (rate + 0.0001) < info.perUnit;
+    return {
+      isBelow,
+      ...info,
+      sellingUnit: rate,
+      lossPerUnit: isBelow ? Math.max(0, Number((info.perUnit - rate).toFixed(2))) : 0,
+      lossPerPack: isBelow ? Math.max(0, Number(((info.perUnit - rate) * info.unitsPerPack).toFixed(2))) : 0
+    };
+  },
+
   renderItemInspector(item) {
     if (!item) {
       return `
@@ -454,11 +489,20 @@ MedHub.billing = {
         ? `${Number(stockRaw)} pk (${Number((Number(stockRaw) * unitsPerPack).toFixed(0))} ${unitLbl.plural})`
         : "—");
 
+    const belowCheck = this.checkBelowPurchaseRate(item, perTabPrice);
+    const belowAlertHtml = belowCheck.isBelow ? `
+      <div class="marg-below-cost-banner" role="alert">
+        ⛔ <strong>SELLING BELOW PURCHASE RATE!</strong>
+        <span>Selling ₹${perTabPrice.toFixed(2)}/${unitLbl.singular} &lt; P.Rate ₹${belowCheck.perUnit.toFixed(2)}/${unitLbl.singular} (Pack: ₹${belowCheck.perPack.toFixed(2)})</span>
+      </div>
+    ` : "";
+
     return `
-      <div class="marg-inspector-grid">
+      <div class="marg-inspector-grid${belowCheck.isBelow ? " is-below-cost" : ""}">
+        ${belowAlertHtml}
         <div class="marg-insp-row"><span>Item :</span><strong>${item.name || "—"} (${item.pack_size || "1x10"} • ${unitsPerPack} ${unitLbl.packUnit})</strong></div>
         <div class="marg-insp-row"><span>Batch :</span><strong>${batch}</strong><span>Stock :</span><strong style="color:#1d4ed8;">${stockDisplay}</strong></div>
-        <div class="marg-insp-row"><span>Expiry :</span><strong>${exp || "—"}</strong><span>MRP/${unitLbl.singular} :</span><strong>₹${perTabPrice.toFixed(2)}${unitsPerPack > 1 ? ` (Pack: ₹${stripMrp.toFixed(2)})` : ""}</strong></div>
+        <div class="marg-insp-row"><span>Expiry :</span><strong>${exp || "—"}</strong><span>MRP/${unitLbl.singular} :</span><strong style="${belowCheck.isBelow ? "color:#dc2626;" : ""}">₹${perTabPrice.toFixed(2)}${unitsPerPack > 1 ? ` (Pack: ₹${stripMrp.toFixed(2)})` : ""}</strong></div>
         <div class="marg-insp-row"><span>Company :</span><strong>${item.company || "—"}</strong><span>Schedule :</span><strong>${sch}</strong></div>
       </div>
     `;
@@ -508,11 +552,14 @@ MedHub.billing = {
       const qtyHint = qtyFmt
         ? (qtyFmt.packs >= 1 ? qtyFmt.packBreakdown : qtyFmt.primaryText)
         : "";
+      const effUnitRate = Number(it.rate ?? it.mrp) * (1 - (Number(it.discount_percent) || 0) / 100);
+      const belowCost = this.checkBelowPurchaseRate(it, effUnitRate);
       return `
-        <tr data-index="${idx}" class="marg-cart-row">
+        <tr data-index="${idx}" class="marg-cart-row${belowCost.isBelow ? " marg-row-below-cost" : ""}">
           <td class="text-center">${idx + 1}</td>
           <td>
             <strong>${it.name}</strong>
+            ${belowCost.isBelow ? `<div class="marg-below-cost-pill">⛔ Below Purchase Rate (P.Rate: ₹${belowCost.perUnit.toFixed(2)})</div>` : ""}
           </td>
           <td class="text-center">
             ${packStr}
@@ -529,8 +576,8 @@ MedHub.billing = {
               value="${norm.tabs}" data-index="${idx}" />
             <div class="cart-qty-smart-hint" style="font-size:8.5px;color:#1d4ed8;white-space:nowrap;line-height:1;margin-top:1px;">${qtyHint}</div>
           </td>
-          <td class="text-right">₹${Number(it.mrp ?? it.rate).toFixed(2)}</td>
-          <td class="text-right"><strong>₹${Number(it.line_total).toFixed(2)}</strong></td>
+          <td class="text-right"${belowCost.isBelow ? ' style="color:#dc2626;font-weight:800;"' : ""}>₹${Number(it.mrp ?? it.rate).toFixed(2)}</td>
+          <td class="text-right"${belowCost.isBelow ? ' style="color:#dc2626;"' : ""}><strong>₹${Number(it.line_total).toFixed(2)}</strong></td>
           <td class="text-center">
             <button type="button" class="btn-icon-danger btn-remove-item" data-index="${idx}" title="Remove">
               ${MedHub.icons.trash}
@@ -1005,6 +1052,17 @@ MedHub.billing = {
       const r = parseFloat(rateInput?.value) || 0;
       const net = Math.max(0, q * r);
       if (amountInput) amountInput.value = net.toFixed(2);
+      const liveBelow = currentSelectedMed
+        ? self.checkBelowPurchaseRate({ ...currentSelectedMed, pack_size: packInput?.value?.trim() || currentSelectedMed.pack_size, units_per_pack: upp }, r)
+        : { isBelow: false };
+      if (rateInput?.classList) {
+        if (liveBelow.isBelow) rateInput.classList.add?.("marg-below-cost-input");
+        else rateInput.classList.remove?.("marg-below-cost-input");
+      }
+      if (amountInput?.classList) {
+        if (liveBelow.isBelow) amountInput.classList.add?.("marg-below-cost-input");
+        else amountInput.classList.remove?.("marg-below-cost-input");
+      }
       updateQtySmartHint();
     };
 
@@ -1454,6 +1512,17 @@ MedHub.billing = {
       const sch = resolvedMed?.drug_schedule || "General";
       const comp = resolvedMed?.salt_composition || "";
 
+      const purchaseCheckItem = {
+        ...(resolvedMed || {}),
+        medicine_id: medId,
+        name: prodName,
+        pack_size: pack,
+        units_per_pack: unitsPerPack,
+        chosenBatch: resolvedBatch
+      };
+      const belowCostAdd = self.checkBelowPurchaseRate(purchaseCheckItem, r);
+      const storedPurchasePrice = belowCostAdd.perPack || Number(resolvedBatch?.purchase_price || resolvedMed?.purchase_price || 0);
+
       const existing = MedHub.state.cart.find(it => it.medicine_id === medId && it.batch_no === batch);
       if (existing) {
         existing.quantity += q;
@@ -1461,6 +1530,7 @@ MedHub.billing = {
         existing.qty_unit = "tablet";
         existing.units_per_pack = unitsPerPack;
         existing.total_tablets = Number(((Number(existing.quantity) || 0) + (Number(existing.free_qty) || 0)).toFixed(2));
+        existing.purchase_price = storedPurchasePrice || existing.purchase_price || 0;
         existing.mrp = r;
         existing.rate = r;
         existing.discount_percent = disPct;
@@ -1480,6 +1550,7 @@ MedHub.billing = {
           batch_id: batchId,
           batch_no: batch,
           expiry_date: exp,
+          purchase_price: storedPurchasePrice,
           strip_mrp: currentSelectedMed && baseCatalogMrp > 0 ? baseCatalogMrp : (r * unitsPerPack),
           per_tab_mrp: r,
           mrp: r,
@@ -1493,6 +1564,11 @@ MedHub.billing = {
         };
         MedHub.state.cart.push(added);
         self.inspectedItem = added;
+      }
+
+      if (belowCostAdd.isBelow) {
+        const uLbl = MedHub.getUnitLabels ? MedHub.getUnitLabels(purchaseCheckItem).singular : "tab";
+        MedHub.toast(`⛔ ALERT: ${prodName} is being sold below Purchase Rate! Selling ₹${r.toFixed(2)}/${uLbl} vs Purchase ₹${belowCostAdd.perUnit.toFixed(2)}/${uLbl} (Pack: ₹${belowCostAdd.perPack.toFixed(2)})`, "error");
       }
 
       const isMandatoryDocSch = MedHub.requiresDoctorForSchedule
@@ -2423,6 +2499,31 @@ MedHub.billing = {
     const discountPctApplied = MedHub.state.discountType === "PERCENT"
       ? Math.min(100, Math.max(0, Number(MedHub.state.discount || 0)))
       : 0;
+    const billDiscRatio = subtotal > 0 ? Math.max(0, 1 - (discountAmt / subtotal)) : 1;
+    const belowCostItems = MedHub.state.cart
+      .map(it => {
+        const baseUnitRate = Number(it.rate ?? it.mrp) * (1 - (Number(it.discount_percent) || 0) / 100);
+        const effUnitRate = baseUnitRate * billDiscRatio;
+        return { it, check: this.checkBelowPurchaseRate(it, effUnitRate) };
+      })
+      .filter(x => x.check.isBelow);
+    if (belowCostItems.length > 0 && typeof MedHub.confirm === "function") {
+      const lines = belowCostItems.map(x => {
+        const uLbl = MedHub.getUnitLabels ? MedHub.getUnitLabels(x.it).singular : "tab";
+        return `• ${x.it.name}: Selling ₹${x.check.sellingUnit.toFixed(2)}/${uLbl} vs Purchase ₹${x.check.perUnit.toFixed(2)}/${uLbl} (Pack ₹${x.check.perPack.toFixed(2)})`;
+      }).join("\n");
+      const okProceed = await MedHub.confirm(
+        `The following medicine(s) are priced BELOW Purchase Rate:\n\n${lines}\n\nDo you still want to generate this bill at a loss?`,
+        {
+          title: "Selling Below Purchase Rate Alert",
+          confirmText: "Proceed Anyway",
+          cancelText: "Cancel & Fix Rate",
+          danger: true,
+          icon: "⛔"
+        }
+      );
+      if (!okProceed) return;
+    }
     const grandTotal = this.calculateGrandTotal();
     const { paidAmount } = this.calculatePaymentBreakdown(grandTotal);
 
