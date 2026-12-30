@@ -1100,7 +1100,7 @@ MedHub.purchases = {
         if (hsnInput && (forceOverwrite || !hsnInput.value) && matched.hsn_code) hsnInput.value = matched.hsn_code;
         const hasTaxInfo = matched.sgst_percent !== undefined || matched.cgst_percent !== undefined || matched.gst_percent !== undefined;
         if (hasTaxInfo) {
-          const fallbackHalf = (Number(matched.gst_percent ?? 12) || 0) / 2;
+          const fallbackHalf = (Number(matched.gst_percent ?? 5) || 0) / 2;
           const sgstVal = matched.sgst_percent !== undefined ? Number(matched.sgst_percent) : fallbackHalf;
           const cgstVal = matched.cgst_percent !== undefined ? Number(matched.cgst_percent) : fallbackHalf;
           if (sgstInput) sgstInput.value = Number(sgstVal).toFixed(2);

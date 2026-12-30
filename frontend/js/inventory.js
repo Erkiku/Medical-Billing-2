@@ -1118,15 +1118,15 @@ MedHub.inventory = {
                 <label class="form-label">CGST (%) &amp; SGST (%)</label>
                 <div class="stock-pack-tab-grid">
                   <div class="stock-unit-box">
-                    <input type="number" step="0.01" min="0" max="50" id="m-cgst" class="input-field" value="6" placeholder="6" />
+                    <input type="number" step="0.01" min="0" max="50" id="m-cgst" class="input-field" value="2.5" placeholder="2.5" />
                     <span class="stock-unit-tag">CGST%</span>
                   </div>
                   <div class="stock-unit-box">
-                    <input type="number" step="0.01" min="0" max="50" id="m-sgst" class="input-field" value="6" placeholder="6" />
+                    <input type="number" step="0.01" min="0" max="50" id="m-sgst" class="input-field" value="2.5" placeholder="2.5" />
                     <span class="stock-unit-tag">SGST%</span>
                   </div>
                 </div>
-                <div id="m-gst-total-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">Total GST: 12.00%</div>
+                <div id="m-gst-total-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">Total GST: 5.00%</div>
               </div>
             </div>
 
@@ -1689,15 +1689,15 @@ MedHub.inventory = {
                 <label class="form-label">CGST (%) &amp; SGST (%)</label>
                 <div class="stock-pack-tab-grid">
                   <div class="stock-unit-box">
-                    <input type="number" step="0.01" min="0" max="50" id="edit-m-cgst" class="input-field" value="${med.cgst_percent !== undefined ? Number(med.cgst_percent) : Number(((med.gst_percent ?? 12) / 2).toFixed(2))}" placeholder="6" />
+                    <input type="number" step="0.01" min="0" max="50" id="edit-m-cgst" class="input-field" value="${med.cgst_percent !== undefined ? Number(med.cgst_percent) : Number(((med.gst_percent ?? 5) / 2).toFixed(2))}" placeholder="2.5" />
                     <span class="stock-unit-tag">CGST%</span>
                   </div>
                   <div class="stock-unit-box">
-                    <input type="number" step="0.01" min="0" max="50" id="edit-m-sgst" class="input-field" value="${med.sgst_percent !== undefined ? Number(med.sgst_percent) : Number(((med.gst_percent ?? 12) / 2).toFixed(2))}" placeholder="6" />
+                    <input type="number" step="0.01" min="0" max="50" id="edit-m-sgst" class="input-field" value="${med.sgst_percent !== undefined ? Number(med.sgst_percent) : Number(((med.gst_percent ?? 5) / 2).toFixed(2))}" placeholder="2.5" />
                     <span class="stock-unit-tag">SGST%</span>
                   </div>
                 </div>
-                <div id="edit-m-gst-total-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">Total GST: ${Number((med.cgst_percent !== undefined && med.sgst_percent !== undefined) ? (Number(med.cgst_percent) + Number(med.sgst_percent)) : (med.gst_percent ?? 12)).toFixed(2)}%</div>
+                <div id="edit-m-gst-total-hint" style="font-size:11px; color:#1d4ed8; font-weight:700; margin-top:4px;">Total GST: ${Number((med.cgst_percent !== undefined && med.sgst_percent !== undefined) ? (Number(med.cgst_percent) + Number(med.sgst_percent)) : (med.gst_percent ?? 5)).toFixed(2)}%</div>
               </div>
             </div>
 

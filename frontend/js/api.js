@@ -227,7 +227,7 @@ MedHub.api = {
       const hasDbGst = m.gst_percent !== undefined && m.gst_percent !== null && m.gst_percent !== "" && !isNaN(Number(m.gst_percent));
       const baseGst = saved
         ? Number(saved.gst)
-        : (hasDbGst ? Number(m.gst_percent) : 12);
+        : (hasDbGst ? Number(m.gst_percent) : 5);
 
       if (cgst === null || isNaN(cgst)) cgst = Number((baseGst / 2).toFixed(2));
       if (sgst === null || isNaN(sgst)) sgst = Number((baseGst / 2).toFixed(2));
@@ -3287,7 +3287,7 @@ MedHub.api = {
     const hasCgst = medData.cgst_percent !== undefined && medData.cgst_percent !== null && medData.cgst_percent !== "";
     const hasSgst = medData.sgst_percent !== undefined && medData.sgst_percent !== null && medData.sgst_percent !== "";
     const hasGst = medData.gst_percent !== undefined && medData.gst_percent !== null && medData.gst_percent !== "";
-    const cgstVal = hasCgst ? Math.max(0, Number(medData.cgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : 6);
+    const cgstVal = hasCgst ? Math.max(0, Number(medData.cgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : 2.5);
     const sgstVal = hasSgst ? Math.max(0, Number(medData.sgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : cgstVal);
     const gstTotal = Number((cgstVal + sgstVal).toFixed(2));
     const medDataNorm = { ...medData, cgst_percent: cgstVal, sgst_percent: sgstVal, gst_percent: gstTotal };
@@ -3430,7 +3430,7 @@ MedHub.api = {
     const hasCgst = medData.cgst_percent !== undefined && medData.cgst_percent !== null && medData.cgst_percent !== "";
     const hasSgst = medData.sgst_percent !== undefined && medData.sgst_percent !== null && medData.sgst_percent !== "";
     const hasGst = medData.gst_percent !== undefined && medData.gst_percent !== null && medData.gst_percent !== "";
-    const cgstVal = hasCgst ? Math.max(0, Number(medData.cgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : 6);
+    const cgstVal = hasCgst ? Math.max(0, Number(medData.cgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : 2.5);
     const sgstVal = hasSgst ? Math.max(0, Number(medData.sgst_percent) || 0) : (hasGst ? Number(((Number(medData.gst_percent) || 0) / 2).toFixed(2)) : cgstVal);
     const gstTotal = Number((cgstVal + sgstVal).toFixed(2));
     this._saveMedTaxSplit(id, medData.name, cgstVal, sgstVal);
